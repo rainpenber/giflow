@@ -22,8 +22,8 @@ Inspired by Mac gif tool [gifski](https://github.com/sindresorhus/Gifski)
 # Usage / 使用
 
 ## Download & Use / 下载与使用
-Download the latest Release, unzip, and run the executable.
-下载最新发布，解压后直接运行可执行文件即可。
+Download the [latest Release](https://github.com/rainpenber/giflow/releases/), unzip, and run the executable.
+下载[最新发布](https://github.com/rainpenber/giflow/releases/)下的文件，解压后直接运行可执行文件即可。
 
 WebView compatibility: Giflow uses the system WebView (WebView2 on Windows).
 WebView 兼容性：Giflow 使用系统 WebView（Windows 上为 WebView2）。
@@ -60,8 +60,12 @@ pnpm build:green
 This project is heavy AI coded under human supervising and debugging.
 该项目在人工设计，监督和调试下，使用了AI辅助编程完成。
 
-I am a beginner tauri developer and learned from BiliTools, ScreenToGif, and gifski. Great shoutout to these wonderful projects.
-作者是tauri初学者，参考学习了 BiliTools、ScreenToGif、gifski 等项目。在此深深致谢。
+I am a beginner tauri developer and learned from many projects. Great shoutout to these wonderful projects.
+作者是tauri初学者，参考学习了多个项目。在此深深致谢。
+- [vid2gif-ffmpeg-gifski](https://github.com/qwe321qwe321qwe321/vid2gif-ffmpeg-gifski)
+- [gifski](https://github.com/sindresorhus/Gifski)
+- [Bilitools](https://github.com/btjawa/BiliTools)
+- [Screen to gif](https://github.com/NickeManarin/ScreenToGif)
 
 Because the UI style is inspired by BiliTools, the project is open-sourced under GPLv3.
 由于使用了 BiliTools 的样式风格，本项目遵守Bilitools的协议，采用 GPLv3 开源。
