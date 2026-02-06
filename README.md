@@ -1,0 +1,90 @@
+# Overview / 项目简介
+
+Giflow is a windows desktop tool to convert videos into high-quality GIFs with precise trimming and preview.
+Giflow 是一款Windows桌面端视频转 GIF 工具，支持精确截取与预览。
+
+Inspired by Mac gif tool [gifski](https://github.com/sindresorhus/Gifski)
+灵感来自MacOS上的GIF工具[gifski](https://github.com/sindresorhus/Gifski)
+
+
+## Screenshots / 截图
+<img width="1599" height="1110" alt="main page" src="https://github.com/user-attachments/assets/10ffe8d1-f9ef-45b1-bc11-fe9a6a930dfc" />
+<img width="1599" height="1110" alt="covert settings" src="https://github.com/user-attachments/assets/9a843ccc-ac60-402a-a1ec-d3ba828a9cf9" />
+<img width="1599" height="1110" alt="finishing page" src="https://github.com/user-attachments/assets/2093a523-4cba-4545-adfc-062477cfc2d7" />
+
+
+# Features / 功能介绍
+
+- Drag & Drop import | 拖拽导入
+- Time trim & resize based on pixel or percent. | 时间裁切，自定义尺寸（像素/百分比）设置
+- Batch convert based on ffmpeg and gifski | 基于ffmpeg和gifski批量转换
+  
+# Usage / 使用
+
+## Download & Use / 下载与使用
+Download the latest Release, unzip, and run the executable.
+下载最新发布，解压后直接运行可执行文件即可。
+
+WebView compatibility: Giflow uses the system WebView (WebView2 on Windows).
+WebView 兼容性：Giflow 使用系统 WebView（Windows 上为 WebView2）。
+
+Most Windows 10/11 systems already include WebView2; if not, install Microsoft Edge WebView2 Runtime (Evergreen).
+多数 Windows 10/11 已内置 WebView2；如无，请安装 Microsoft Edge WebView2 Runtime（Evergreen）。
+
+TODO:
+ - [ ] Pack built-in webview for system below windows 11 | 为win11以下系统打包webview版本
+
+
+## Build from Source / 下载与编译
+Prerequisites: Node.js, pnpm, Rust toolchain, and Tauri CLI.
+准备环境：Node.js、pnpm、Rust 工具链，以及 Tauri CLI。
+
+Clone the repo, then install dependencies and build:
+克隆仓库后，安装依赖并构建：
+
+```bash
+pnpm install
+pnpm build
+pnpm tauri build
+```
+
+If you want a green build (no installer bundle):
+如需绿色免安装版本（不打包安装器）：
+
+```bash
+pnpm build:green
+```
+
+
+## License & Credits / 许可与致谢
+This project is heavy AI coded under human supervising and debugging.
+该项目在人工设计，监督和调试下，使用了AI辅助编程完成。
+
+I am a beginner tauri developer and learned from BiliTools, ScreenToGif, and gifski. Great shoutout to these wonderful projects.
+作者是tauri初学者，参考学习了 BiliTools、ScreenToGif、gifski 等项目。在此深深致谢。
+
+Because the UI style is inspired by BiliTools, the project is open-sourced under GPLv3.
+由于使用了 BiliTools 的样式风格，本项目遵守Bilitools的协议，采用 GPLv3 开源。
+
+gifski and ffmpeg are bundled in a license-compliant way (ffmpeg uses the LGPL build).
+gifski 与 ffmpeg 以符合协议的方式打包（ffmpeg 使用 LGPL 版本）。
+
+## Add translation / 贡献翻译
+please create a new file based on
+
+```txt
+src\i18n\en.json
+```
+eg. src\i18n\jp.json
+
+and start a new pull request. I will modify them into the project.
+
+## Feedback / 反馈
+This project is below alpha test, 
+项目处在Alpha测试阶段，
+If you have ideas or bugs, please open an Issue.
+如果有意见或 bug 反馈，欢迎提 Issue。
+
+## TODO / 开发计划
+- [ ] Design a logo and brand design | 为项目设计一个LOGO和调整整体配色
+- [ ] Crop feature | 画面裁切
