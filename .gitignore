@@ -1,0 +1,28 @@
+# Node / Vite / Tauri
+node_modules
+dist
+dist-ssr
+*.local
+logs/
+logs
+*.log
+pnpm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# AI related
+/ref
+/.codex
+/.cursor
+/.specstory
+/doc
+/specs
+/src-tauri/.cursor
+.cursorindexingignore

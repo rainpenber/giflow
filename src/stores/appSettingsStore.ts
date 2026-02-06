@@ -1,0 +1,121 @@
+/** 应用设置 (持久化 language, theme, debug, ffmpegPath?, gifskiPath?) — 与后端 AppSettings 端口对齐 */
+import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+
+export interface AppSettings {
+  language: "system" | "zh" | "en";
+  theme: "light" | "dark" | "system";
+  debug: boolean;
+  confettiOnComplete: boolean;
+  ffmpegPath?: string;
+  gifskiPath?: string;
+}
+
+/** 后端返回的 JSON 字段为 camelCase；debugMode = cli_debug || debug */
+export interface AppSettingsPayload {
+  language?: string;
+  theme?: string;
+  debug?: boolean;
+  debugMode?: boolean;
+  confettiOnComplete?: boolean;
+  ffmpegPath?: string | null;
+  gifskiPath?: string | null;
+}
+
+export const defaultAppSettings: AppSettings = {
+  language: "system",
+  theme: "system",
+  debug: false,
+  confettiOnComplete: true,
+};
+
+function normalizeLanguage(v: string | undefined): AppSettings["language"] {
+  if (v === "system" || v === "en" || v === "zh") return v;
+  if (v === "other") return "en";
+  return "system";
+}
+
+function normalizeTheme(v: string | undefined): "light" | "dark" | "system" {
+  if (v === "light" || v === "dark" || v === "system") return v;
+  return "system";
+}
+
+function payloadToSettings(p: AppSettingsPayload | null): AppSettings {
+  if (!p) return defaultAppSettings;
+  return {
+    language: normalizeLanguage(p.language),
+    theme: normalizeTheme(p.theme),
+    debug: p.debug ?? false,
+    confettiOnComplete: p.confettiOnComplete ?? true,
+    ffmpegPath: p.ffmpegPath ?? undefined,
+    gifskiPath: p.gifskiPath ?? undefined,
+  };
+}
+
+function getNavigatorLanguage(): string {
+  if (typeof navigator === "undefined") return "";
+  if (Array.isArray(navigator.languages) && navigator.languages.length > 0) {
+    return navigator.languages[0] ?? "";
+  }
+  return navigator.language ?? "";
+}
+
+export function detectSystemLanguage(): "zh" | "en" {
+  const raw = getNavigatorLanguage().toLowerCase();
+  if (raw.startsWith("zh")) return "zh";
+  if (raw.startsWith("en")) return "en";
+  return "en";
+}
+
+export function resolveLanguage(setting: AppSettings["language"]): "zh" | "en" {
+  if (setting === "zh" || setting === "en") return setting;
+  return detectSystemLanguage();
+}
+
+interface AppSettingsState {
+  settings: AppSettings;
+  /** 当前是否为调试模式（cli --debug 或 settings.debug），供 logger 决定是否写入 debug 级 */
+  debugMode: boolean;
+  loaded: boolean;
+  loadSettings: () => Promise<void>;
+  updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+}
+
+export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
+  settings: defaultAppSettings,
+  debugMode: false,
+  loaded: false,
+
+  loadSettings: async () => {
+    try {
+      const p = await invoke<AppSettingsPayload>("get_app_settings");
+      set({
+        settings: payloadToSettings(p),
+        debugMode: p?.debugMode ?? false,
+        loaded: true,
+      });
+    } catch {
+      set({ loaded: true });
+    }
+  },
+
+  updateSettings: async (patch) => {
+    const prev = get().settings;
+    const next: AppSettings = { ...prev, ...patch };
+    set({ settings: next });
+    const args: Record<string, unknown> = {};
+    if (patch.language !== undefined) args.language = patch.language;
+    if (patch.theme !== undefined) args.theme = patch.theme;
+    if (patch.debug !== undefined) args.debug = patch.debug;
+    if (patch.confettiOnComplete !== undefined) args.confettiOnComplete = patch.confettiOnComplete;
+    if (patch.ffmpegPath !== undefined) args.ffmpegPath = patch.ffmpegPath ?? null;
+    if (patch.gifskiPath !== undefined) args.gifskiPath = patch.gifskiPath ?? null;
+    try {
+      await invoke("set_app_settings", { payload: args });
+      await get().loadSettings();
+    } catch (e) {
+      console.error("set_app_settings failed", e);
+      set({ settings: prev });
+    }
+  },
+}));

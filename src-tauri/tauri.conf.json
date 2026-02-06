@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Giflow",
+  "version": "0.1.0",
+  "identifier": "com.giflow.gui",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Giflow",
+        "label": "main",
+        "width": 1066,
+        "height": 740,
+        "minWidth": 1066,
+        "minHeight": 740,
+        "decorations": false,
+        "transparent": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:; media-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:;",
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../ref/lib/ffmpeg.exe": "lib/ffmpeg.exe",
+      "../ref/lib/ffprobe.exe": "lib/ffprobe.exe",
+      "../ref/lib/gifski.exe": "lib/gifski.exe",
+      "giflow-debug.bat": "giflow-debug.bat"
+    }
+  }
+}

@@ -1,0 +1,143 @@
+import { useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { AnimatePresence, motion } from "framer-motion";
+import { useTranslation } from "react-i18next";
+import { useCurrentPageStore, useAppSettingsStore, useTasksStore, resolveLanguage } from "./stores";
+import type { ConversionTask } from "./stores";
+import TitleBar from "./components/TitleBar";
+import Sidebar from "./components/Sidebar";
+import ConvertPage from "./pages/ConvertPage";
+import QueuePage from "./pages/QueuePage";
+import SettingsPage from "./pages/SettingsPage";
+import "./App.css";
+
+/** 借鉴自 BiliTools：主页面切换动画（slide 上滑 + 淡入，out-in） */
+const pageTransition = {
+  initial: { opacity: 0, y: 32 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -16 },
+  transition: { duration: 0.5, ease: [0, 1, 0.6, 1] as const },
+};
+
+function applyTheme(theme: "light" | "dark" | "system") {
+  const root = document.documentElement;
+  const isDark =
+    theme === "dark" ||
+    (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  root.classList.toggle("dark", isDark);
+  root.classList.toggle("light", !isDark);
+}
+
+function App() {
+  const { page } = useCurrentPageStore();
+  const { settings, loaded, loadSettings } = useAppSettingsStore();
+  const loadTasks = useTasksStore((s) => s.loadTasks);
+  const { i18n } = useTranslation();
+
+  useEffect(() => {
+    loadSettings();
+  }, [loadSettings]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    invoke<string>("get_persisted_tasks")
+      .then((json) => {
+        let tasks: ConversionTask[];
+        try {
+          tasks = JSON.parse(json ?? "[]");
+        } catch {
+          tasks = [];
+        }
+        const normalized = tasks.map((t) => {
+          if (t.status === "running" || t.status === "paused") {
+            return {
+              ...t,
+              status: "cancelled" as const,
+              progressMessage: t.progressMessage || "应用重启，任务已取消",
+            };
+          }
+          return t;
+        });
+        loadTasks(normalized);
+      })
+      .catch(() => {});
+  }, [loaded, loadTasks]);
+
+  /** 设置加载后同步语言，使侧栏等使用 t() 的组件立即显示正确语言 */
+  useEffect(() => {
+    if (loaded) i18n.changeLanguage(resolveLanguage(settings.language));
+  }, [loaded, settings.language, i18n]);
+
+  useEffect(() => {
+    if (loaded) applyTheme(settings.theme);
+  }, [loaded, settings.theme]);
+
+  /** 借鉴自 BiliTools：Windows 11 Mica / Windows 10 Acrylic 毛玻璃 — 后端返回 transparent，前端设 html 背景为 transparent 或纯色，根布局不铺不透明层 */
+  useEffect(() => {
+    if (!loaded) return;
+    invoke<{ transparent?: boolean }>("apply_window_effect")
+      .then((r) => {
+        const transparent = r?.transparent ?? false;
+        const isDark =
+          settings.theme === "dark" ||
+          (settings.theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.style.backgroundColor = transparent
+          ? "transparent"
+          : isDark
+            ? "#202020"
+            : "#f9f9f9";
+        document.documentElement.classList.toggle("window-effect", transparent);
+      })
+      .catch(() => {});
+  }, [loaded, settings.theme]);
+
+  useEffect(() => {
+    if (settings.theme !== "system") return;
+    const m = window.matchMedia("(prefers-color-scheme: dark)");
+    const handler = () => applyTheme("system");
+    m.addEventListener("change", handler);
+    return () => m.removeEventListener("change", handler);
+  }, [settings.theme]);
+
+  return (
+    <div className="app-layout flex h-screen w-screen flex-col overflow-hidden rounded-2xl">
+      <TitleBar />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar />
+        <main className="app-main">
+          <AnimatePresence mode="wait">
+            {page === "convert" && (
+              <motion.div
+                key="convert"
+                className="flex min-h-0 h-full flex-1 flex-col"
+                {...pageTransition}
+              >
+                <ConvertPage />
+              </motion.div>
+            )}
+            {page === "queue" && (
+              <motion.div
+                key="queue"
+                className="flex min-h-0 h-full flex-1 flex-col"
+                {...pageTransition}
+              >
+                <QueuePage />
+              </motion.div>
+            )}
+            {page === "settings" && (
+              <motion.div
+                key="settings"
+                className="flex min-h-0 h-full flex-1 flex-col"
+                {...pageTransition}
+              >
+                <SettingsPage />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export default App;
