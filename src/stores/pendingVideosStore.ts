@@ -5,7 +5,8 @@ import type { ConversionParams } from "../types";
 
 interface PendingVideosState {
   videos: PendingVideo[];
-  add: (v: Omit<PendingVideo, "id">) => void;
+  /** 返回新建项的 id，便于后续写缩略图（避免同 path 重复时 find 到旧项） */
+  add: (v: Omit<PendingVideo, "id">) => string;
   updateVideoParams: (id: string, patch: Partial<ConversionParams>) => void;
   remove: (id: string) => void;
   setWarning: (id: string, warningOutOfRange: boolean) => void;
@@ -20,17 +21,20 @@ function trimDisplayName(path: string, maxLen = 24): string {
 
 export const usePendingVideosStore = create<PendingVideosState>((set) => ({
   videos: [],
-  add: (v) =>
+  add: (v) => {
+    const id = crypto.randomUUID();
     set((state) => ({
       videos: [
         ...state.videos,
         {
           ...v,
-          id: crypto.randomUUID(),
+          id,
           displayName: v.displayName || trimDisplayName(v.sourcePath),
         },
       ],
-    })),
+    }));
+    return id;
+  },
   updateVideoParams: (id, patch) =>
     set((state) => ({
       videos: state.videos.map((x) =>

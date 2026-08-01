@@ -5,6 +5,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import confetti from "canvas-confetti";
 import { useAppSettingsStore } from "../stores";
 import { logger } from "../lib/logger";
+import { copyResultToClipboard } from "../lib/copyResult";
 
 type ConfettiFire = ((options?: object) => Promise<null>) & {
   reset?: () => void;
@@ -94,7 +95,7 @@ export default function CompletionModal({
   }, [firstResultPath]);
 
   const handleCopy = useCallback(() => {
-    if (firstResultPath) invoke("copy_image_to_clipboard", { path: firstResultPath });
+    if (firstResultPath) void copyResultToClipboard(firstResultPath);
   }, [firstResultPath]);
 
   if (!open) return null;

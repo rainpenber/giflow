@@ -1,6 +1,6 @@
 [package]
 name = "giflow"
-version = "0.1.0"
+version = "0.2.0"
 description = "Giflow desktop video to GIF converter"
 authors = ["you"]
 edition = "2021"

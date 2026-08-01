@@ -4,11 +4,13 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 use tauri::path::BaseDirectory;
 use tauri::WindowEvent;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -157,6 +159,8 @@ pub struct AppSettings {
     pub debug: bool,
     #[serde(default = "default_confetti_on_complete")]
     pub confetti_on_complete: bool,
+    #[serde(default = "default_output_format")]
+    pub default_output_format: String,
     pub ffmpeg_path: Option<String>,
     pub gifski_path: Option<String>,
 }
@@ -164,6 +168,8 @@ pub struct AppSettings {
 fn default_language() -> String { "system".to_string() }
 fn default_theme() -> String { "system".to_string() }
 fn default_confetti_on_complete() -> bool { true }
+fn default_output_format() -> String { "gif".to_string() }
+fn default_loop_true() -> bool { true }
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -172,6 +178,7 @@ impl Default for AppSettings {
             theme: default_theme(),
             debug: false,
             confetti_on_complete: default_confetti_on_complete(),
+            default_output_format: default_output_format(),
             ffmpeg_path: None,
             gifski_path: None,
         }
@@ -186,6 +193,7 @@ pub struct SetAppSettingsPayload {
     pub theme: Option<String>,
     pub debug: Option<bool>,
     pub confetti_on_complete: Option<bool>,
+    pub default_output_format: Option<String>,
     pub ffmpeg_path: Option<String>,
     pub gifski_path: Option<String>,
 }
@@ -201,6 +209,10 @@ struct TaskParamsPayload {
     fps: u32,
     quality: u32,
     output_path: String,
+    #[serde(default = "default_output_format")]
+    output_format: String,
+    #[serde(default = "default_loop_true", rename = "loop")]
+    loop_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -455,6 +467,265 @@ fn emit_debug_log(app: &AppHandle, debug: bool, task_id: &str, message: &str, le
     }));
 }
 
+fn phase_message(phase: &str) -> &'static str {
+    match phase {
+        "preparing" => "准备中",
+        "extracting" => "抽帧中",
+        "composing" => "合成中",
+        "encoding" => "编码中",
+        "finalizing" => "收尾中",
+        "done" => "完成",
+        _ => "处理中",
+    }
+}
+
+fn emit_task_progress(app: &AppHandle, task_id: &str, percent: u32, phase: &str) {
+    emit_task_progress_frames(app, task_id, percent, phase, None, None);
+}
+
+fn emit_task_progress_frames(
+    app: &AppHandle,
+    task_id: &str,
+    percent: u32,
+    phase: &str,
+    frame_current: Option<u64>,
+    frame_total: Option<u64>,
+) {
+    let mut payload = serde_json::json!({
+        "taskId": task_id,
+        "progressPercent": percent.min(100),
+        "progressMessage": phase_message(phase),
+        "phase": phase
+    });
+    if let (Some(cur), Some(tot)) = (frame_current, frame_total) {
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("frameCurrent".into(), serde_json::json!(cur));
+            obj.insert("frameTotal".into(), serde_json::json!(tot));
+        }
+    }
+    let _ = app.emit("task-progress", payload);
+}
+
+fn map_stage_percent(ratio: f64, lo: u32, hi: u32) -> u32 {
+    let r = ratio.clamp(0.0, 1.0);
+    lo + (((hi.saturating_sub(lo)) as f64) * r).round() as u32
+}
+
+fn parse_progress_line(line: &str) -> &str {
+    line.trim().trim_end_matches('\r').trim()
+}
+
+fn parse_out_time_ms(line: &str) -> Option<u64> {
+    if let Some(v) = line.strip_prefix("out_time_ms=") {
+        let v = v.trim();
+        if v.eq_ignore_ascii_case("N/A") {
+            return None;
+        }
+        return v.parse().ok();
+    }
+    if let Some(v) = line.strip_prefix("out_time_us=") {
+        let us: u64 = v.trim().parse().ok()?;
+        return Some(us / 1000);
+    }
+    if let Some(v) = line.strip_prefix("out_time=") {
+        let v = v.trim();
+        if v.eq_ignore_ascii_case("N/A") {
+            return None;
+        }
+        // HH:MM:SS.micro
+        let parts: Vec<&str> = v.split(':').collect();
+        if parts.len() != 3 {
+            return None;
+        }
+        let h: f64 = parts[0].parse().ok()?;
+        let m: f64 = parts[1].parse().ok()?;
+        let s: f64 = parts[2].parse().ok()?;
+        return Some(((h * 3600.0 + m * 60.0 + s) * 1000.0) as u64);
+    }
+    None
+}
+
+fn parse_frame(line: &str) -> Option<u64> {
+    line.strip_prefix("frame=")?.trim().parse().ok()
+}
+
+/// 运行 ffmpeg，通过 `-progress pipe:1` 将进度映射到 [lo, hi]。
+/// `fps_hint` 有值时优先用 `frame=` / 期望帧数；`min_emit_interval` 用于抑制跳动。
+fn run_ffmpeg_with_progress(
+    app: &AppHandle,
+    task_id: &str,
+    ffmpeg_path: &str,
+    args: &[String],
+    duration_secs: f64,
+    fps_hint: Option<f64>,
+    phase: &str,
+    lo: u32,
+    hi: u32,
+    min_emit_interval: Duration,
+) -> Result<(), String> {
+    let total_ms = (duration_secs.max(0.01) * 1000.0) as u64;
+    let expected_frames = fps_hint
+        .map(|fps| (duration_secs.max(0.01) * fps.max(1.0)).ceil().max(1.0) as u64)
+        .unwrap_or(0);
+
+    let mut cmd = command_no_window(ffmpeg_path);
+    cmd.arg("-nostats")
+        .arg("-progress")
+        .arg("pipe:1")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let stdout = child.stdout.take().ok_or_else(|| "ffmpeg stdout missing".to_string())?;
+    let stderr = child.stderr.take();
+
+    let err_buf = Arc::new(Mutex::new(String::new()));
+    if let Some(err) = stderr {
+        let err_buf2 = err_buf.clone();
+        thread::spawn(move || {
+            let reader = BufReader::new(err);
+            for line in reader.lines().flatten() {
+                if let Ok(mut g) = err_buf2.lock() {
+                    if g.len() < 8000 {
+                        g.push_str(&line);
+                        g.push('\n');
+                    }
+                }
+            }
+        });
+    }
+
+    let frame_pair = |cur: u64| -> (Option<u64>, Option<u64>) {
+        if expected_frames > 0 {
+            (Some(cur.min(expected_frames)), Some(expected_frames))
+        } else {
+            (None, None)
+        }
+    };
+
+    emit_task_progress_frames(app, task_id, lo, phase, frame_pair(0).0, frame_pair(0).1);
+
+    let reader = BufReader::new(stdout);
+    let mut last_pct = lo;
+    let mut last_emit_at = Instant::now()
+        .checked_sub(min_emit_interval)
+        .unwrap_or_else(Instant::now);
+    let mut cur_frame: u64 = 0;
+    let mut cur_ms: Option<u64> = None;
+
+    let maybe_emit = |force: bool,
+                          cur_frame: u64,
+                          cur_ms: Option<u64>,
+                          last_pct: &mut u32,
+                          last_emit_at: &mut Instant| {
+        let ratio = if expected_frames > 0 && cur_frame > 0 {
+            (cur_frame as f64) / (expected_frames as f64)
+        } else if let Some(ms) = cur_ms {
+            (ms as f64) / (total_ms as f64)
+        } else {
+            return;
+        };
+        let pct = map_stage_percent(ratio, lo, hi).max(*last_pct);
+        let due = force
+            || pct > *last_pct
+                && (min_emit_interval.is_zero()
+                    || last_emit_at.elapsed() >= min_emit_interval
+                    || pct >= hi);
+        if !due {
+            return;
+        }
+        if pct == *last_pct && !force {
+            return;
+        }
+        *last_pct = pct;
+        *last_emit_at = Instant::now();
+        let (fc, ft) = frame_pair(cur_frame);
+        emit_task_progress_frames(app, task_id, pct, phase, fc, ft);
+    };
+
+    for line in reader.lines().flatten() {
+        let line = parse_progress_line(&line);
+        if let Some(f) = parse_frame(line) {
+            cur_frame = f;
+        }
+        if let Some(ms) = parse_out_time_ms(line) {
+            cur_ms = Some(ms);
+        }
+        if line == "progress=continue" {
+            maybe_emit(false, cur_frame, cur_ms, &mut last_pct, &mut last_emit_at);
+        } else if line == "progress=end" {
+            maybe_emit(true, cur_frame, cur_ms, &mut last_pct, &mut last_emit_at);
+        }
+    }
+
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        let err = err_buf.lock().map(|g| g.clone()).unwrap_or_default();
+        return Err(if err.is_empty() {
+            format!("ffmpeg exited with {:?}", status.code())
+        } else {
+            err
+        });
+    }
+    let (fc, ft) = frame_pair(if expected_frames > 0 {
+        expected_frames
+    } else {
+        cur_frame
+    });
+    emit_task_progress_frames(app, task_id, hi, phase, fc, ft);
+    Ok(())
+}
+
+/// gifski 无细进度：等待期间在 [lo, hi] 缓慢爬升
+fn run_gifski_with_crawl(
+    app: &AppHandle,
+    task_id: &str,
+    gifski_path: &str,
+    args: &[String],
+    phase: &str,
+    lo: u32,
+    hi: u32,
+) -> Result<(), String> {
+    emit_task_progress(app, task_id, lo, phase);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop2 = stop.clone();
+    let app2 = app.clone();
+    let tid = task_id.to_string();
+    let phase_s = phase.to_string();
+    let crawler = thread::spawn(move || {
+        let mut pct = lo;
+        while !stop2.load(Ordering::Relaxed) && pct < hi {
+            thread::sleep(Duration::from_millis(400));
+            if stop2.load(Ordering::Relaxed) {
+                break;
+            }
+            pct = (pct + 1).min(hi);
+            emit_task_progress(&app2, &tid, pct, &phase_s);
+        }
+    });
+
+    let output = command_no_window(gifski_path).args(args).output();
+    stop.store(true, Ordering::Relaxed);
+    let _ = crawler.join();
+
+    match output {
+        Err(e) => Err(e.to_string()),
+        Ok(o) if !o.status.success() => {
+            let err = String::from_utf8_lossy(&o.stderr).to_string();
+            Err(if err.is_empty() {
+                format!("gifski exited with {:?}", o.status.code())
+            } else {
+                err
+            })
+        }
+        Ok(_) => {
+            emit_task_progress(app, task_id, hi, phase);
+            Ok(())
+        }
+    }
+}
+
 fn run_conversion(
     app: AppHandle,
     task_id: String,
@@ -471,10 +742,15 @@ fn run_conversion(
         v.push(task_id.clone());
     }
 
-    let frames_dir = std::env::temp_dir().join(format!("giflow_{}", uuid::Uuid::new_v4()));
-    let _ = std::fs::create_dir_all(&frames_dir);
-    let frames_pattern = frames_dir.join("frame%04d.png");
+    let remove_from_running = || {
+        if let Ok(mut v) = running_arc.lock() {
+            v.retain(|id| id != &task_id);
+        }
+    };
+
     let out_path = params.output_path.clone();
+    let is_webp = params.output_format.eq_ignore_ascii_case("webp");
+    let duration_secs = (params.out_point_seconds - params.in_point_seconds).max(0.01);
 
     tracing::info!(
         %task_id,
@@ -484,16 +760,83 @@ fn run_conversion(
         width = params.width,
         fps = params.fps,
         quality = params.quality,
+        output_format = %params.output_format,
+        loop_enabled = params.loop_enabled,
         %out_path,
         "run_conversion: start"
     );
-    emit_debug_log(&app, debug, &task_id, "start: ffmpeg extract frames", "info");
-    let _ = app.emit("task-progress", serde_json::json!({
-        "taskId": task_id,
-        "progressPercent": 0,
-        "progressMessage": "抽帧中"
-    }));
 
+    // 立刻离开前端「等待中/排队中」
+    emit_task_progress(&app, &task_id, 1, "preparing");
+
+    // ---------- WebP: 单程 libwebp_anim（运行中无暂停间隙）----------
+    if is_webp {
+        emit_debug_log(&app, debug, &task_id, "start: ffmpeg libwebp_anim", "info");
+        let vf = format!(
+            "fps={},scale={}:-1:flags=lanczos",
+            params.fps, params.width
+        );
+        let loop_arg = if params.loop_enabled { "0" } else { "1" };
+        let quality = params.quality.min(100).to_string();
+        let args = vec![
+            "-y".into(),
+            "-ss".into(),
+            params.in_point_seconds.to_string(),
+            "-to".into(),
+            params.out_point_seconds.to_string(),
+            "-i".into(),
+            source_path.clone(),
+            "-vf".into(),
+            vf,
+            "-c:v".into(),
+            "libwebp_anim".into(),
+            "-quality".into(),
+            quality,
+            "-loop".into(),
+            loop_arg.into(),
+            "-an".into(),
+            out_path.clone(),
+        ];
+        if let Err(e) = run_ffmpeg_with_progress(
+            &app,
+            &task_id,
+            &ffmpeg_path,
+            &args,
+            duration_secs,
+            Some(params.fps.max(1) as f64),
+            "encoding",
+            5,
+            95,
+            // libwebp_anim 进度偶发跳变，加大刷新间隔减轻跳动
+            Duration::from_millis(500),
+        ) {
+            tracing::error!(%task_id, %e, "run_conversion: webp ffmpeg failed");
+            emit_debug_log(&app, debug, &task_id, &format!("webp ffmpeg error: {}", e), "error");
+            let _ = app.emit(
+                "task-failed",
+                serde_json::json!({ "taskId": task_id, "errorLog": e }),
+            );
+            remove_from_running();
+            return;
+        }
+        emit_task_progress(&app, &task_id, 98, "finalizing");
+        remove_from_running();
+        tracing::info!(%task_id, %out_path, "run_conversion: webp completed");
+        emit_debug_log(&app, debug, &task_id, &format!("completed: {}", out_path), "info");
+        emit_task_progress(&app, &task_id, 100, "done");
+        let _ = app.emit(
+            "task-completed",
+            serde_json::json!({ "taskId": task_id, "resultPath": out_path }),
+        );
+        return;
+    }
+
+    // ---------- GIF: ffmpeg 抽帧 + gifski ----------
+    let frames_dir = std::env::temp_dir().join(format!("giflow_{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&frames_dir);
+    let frames_pattern = frames_dir.join("frame%04d.png");
+
+    emit_debug_log(&app, debug, &task_id, "start: ffmpeg extract frames", "info");
     // 与 ref/giflow-ffmpeg-gifski/scripts/video_to_sequence.bat 一致：
     // fps -> scale -> split -> palettegen -> paletteuse
     let vf = format!(
@@ -501,62 +844,57 @@ fn run_conversion(
         params.fps, params.width
     );
     tracing::debug!(%task_id, frames_dir = %frames_dir.display(), %vf, "run_conversion: ffmpeg args prepared");
-    let ffmpeg = command_no_window(&ffmpeg_path)
-        .args([
-            "-y",
-            "-ss",
-            &params.in_point_seconds.to_string(),
-            "-to",
-            &params.out_point_seconds.to_string(),
-            "-i",
-            &source_path,
-            "-vf",
-            &vf,
-            frames_pattern.to_str().unwrap(),
-        ])
-        .output();
-
-    let remove_from_running = || {
-        // 任务结束（成功/失败）后必须从运行集合移除，避免“全部暂停/恢复”误伤
-        if let Ok(mut v) = running_arc.lock() {
-            v.retain(|id| id != &task_id);
-        }
-    };
-
-    match ffmpeg {
-        Err(e) => {
-            tracing::error!(%task_id, %e, "run_conversion: ffmpeg failed");
-            emit_debug_log(&app, debug, &task_id, &format!("ffmpeg error: {}", e), "error");
-            let _ = app.emit("task-failed", serde_json::json!({
-                "taskId": task_id,
-                "errorLog": e.to_string()
-            }));
-            remove_from_running();
-            return;
-        }
-        Ok(o) if !o.status.success() => {
-            let err = String::from_utf8_lossy(&o.stderr);
-            tracing::error!(%task_id, status = ?o.status.code(), %err, "run_conversion: ffmpeg exited with non-zero");
-            emit_debug_log(&app, debug, &task_id, &format!("ffmpeg stderr: {}", err), "error");
-            let _ = app.emit("task-failed", serde_json::json!({
-                "taskId": task_id,
-                "errorLog": err
-            }));
-            remove_from_running();
-            return;
-        }
-        _ => {}
+    let extract_args = vec![
+        "-y".into(),
+        "-ss".into(),
+        params.in_point_seconds.to_string(),
+        "-to".into(),
+        params.out_point_seconds.to_string(),
+        "-i".into(),
+        source_path.clone(),
+        "-vf".into(),
+        vf,
+        frames_pattern.to_str().unwrap_or("frame%04d.png").to_string(),
+    ];
+    if let Err(e) = run_ffmpeg_with_progress(
+        &app,
+        &task_id,
+        &ffmpeg_path,
+        &extract_args,
+        duration_secs,
+        None,
+        "extracting",
+        5,
+        55,
+        Duration::from_millis(150),
+    ) {
+        tracing::error!(%task_id, %e, "run_conversion: ffmpeg failed");
+        emit_debug_log(&app, debug, &task_id, &format!("ffmpeg error: {}", e), "error");
+        let _ = app.emit(
+            "task-failed",
+            serde_json::json!({ "taskId": task_id, "errorLog": e }),
+        );
+        let _ = std::fs::remove_dir_all(&frames_dir);
+        remove_from_running();
+        return;
     }
     emit_debug_log(&app, debug, &task_id, "ffmpeg done, starting gifski", "info");
 
     // 暂停点位于“抽帧完成 -> gifski 合成开始”之间，避免中间状态难恢复
     loop {
-        let paused = pause_arc.lock().map(|m| m.get(&task_id).copied().unwrap_or(false)).unwrap_or(false);
+        let paused = pause_arc
+            .lock()
+            .map(|m| m.get(&task_id).copied().unwrap_or(false))
+            .unwrap_or(false);
         if paused {
             tracing::info!(%task_id, "run_conversion: paused");
             let _ = app.emit("task-paused", serde_json::json!({ "taskId": task_id }));
-            while pause_arc.lock().map(|m| m.get(&task_id).copied().unwrap_or(false)).unwrap_or(false) {
-                std::thread::sleep(Duration::from_millis(200));
+            while pause_arc
+                .lock()
+                .map(|m| m.get(&task_id).copied().unwrap_or(false))
+                .unwrap_or(false)
+            {
+                thread::sleep(Duration::from_millis(200));
             }
             tracing::info!(%task_id, "run_conversion: resumed");
             let _ = app.emit("task-resumed", serde_json::json!({ "taskId": task_id }));
@@ -565,16 +903,10 @@ fn run_conversion(
         }
     }
 
-    let _ = app.emit("task-progress", serde_json::json!({
-        "taskId": task_id,
-        "progressPercent": 50,
-        "progressMessage": "合成中"
-    }));
-
     let mut frame_paths: Vec<_> = std::fs::read_dir(&frames_dir)
         .map(|d| {
             d.filter_map(Result::ok)
-                .filter(|e| e.path().extension().map_or(false, |e| e == "png"))
+                .filter(|e| e.path().extension().map_or(false, |ext| ext == "png"))
                 .map(|e| e.path())
                 .collect()
         })
@@ -585,6 +917,8 @@ fn run_conversion(
     } else {
         tracing::debug!(%task_id, frame_count = frame_paths.len(), "run_conversion: frames generated");
     }
+    // gifski --repeat: -1 = none, 0 = forever
+    let repeat = if params.loop_enabled { "0" } else { "-1" };
     let mut gifski_args = vec![
         "-o".to_string(),
         out_path.clone(),
@@ -592,49 +926,52 @@ fn run_conversion(
         params.fps.to_string(),
         "-Q".to_string(),
         params.quality.to_string(),
+        "--repeat".to_string(),
+        repeat.to_string(),
     ];
     for p in &frame_paths {
-        gifski_args.push(p.to_str().unwrap().to_string());
+        if let Some(s) = p.to_str() {
+            gifski_args.push(s.to_string());
+        }
     }
 
     tracing::debug!(%task_id, gifski = %gifski_path, arg_count = gifski_args.len(), "run_conversion: running gifski");
-    let gifski = command_no_window(&gifski_path).args(&gifski_args).output();
+    if let Err(e) = run_gifski_with_crawl(
+        &app,
+        &task_id,
+        &gifski_path,
+        &gifski_args,
+        "composing",
+        55,
+        90,
+    ) {
+        tracing::error!(%task_id, error = %e, "run_conversion: gifski failed");
+        let _ = std::fs::remove_dir_all(&frames_dir);
+        let _ = app.emit(
+            "task-failed",
+            serde_json::json!({ "taskId": task_id, "errorLog": e }),
+        );
+        remove_from_running();
+        return;
+    }
 
     // 无论成功失败都尝试清理临时帧目录，避免磁盘堆积
     if let Err(e) = std::fs::remove_dir_all(&frames_dir) {
         tracing::warn!(%task_id, error = %e, frames_dir = %frames_dir.display(), "run_conversion: failed to cleanup temp frames");
     }
 
-    match gifski {
-        Err(e) => {
-            tracing::error!(%task_id, error = %e, "run_conversion: gifski process failed");
-            let _ = app.emit("task-failed", serde_json::json!({
-                "taskId": task_id,
-                "errorLog": e.to_string()
-            }));
-            remove_from_running();
-            return;
-        }
-        Ok(o) if !o.status.success() => {
-            let err = String::from_utf8_lossy(&o.stderr);
-            tracing::error!(%task_id, status = ?o.status.code(), %err, "run_conversion: gifski exited with non-zero");
-            let _ = app.emit("task-failed", serde_json::json!({
-                "taskId": task_id,
-                "errorLog": err
-            }));
-            remove_from_running();
-            return;
-        }
-        _ => {}
-    }
-
+    emit_task_progress(&app, &task_id, 98, "finalizing");
     remove_from_running();
     tracing::info!(%task_id, %out_path, "run_conversion: completed");
     emit_debug_log(&app, debug, &task_id, &format!("completed: {}", out_path), "info");
-    let _ = app.emit("task-completed", serde_json::json!({
-        "taskId": task_id,
-        "resultPath": out_path
-    }));
+    emit_task_progress(&app, &task_id, 100, "done");
+    let _ = app.emit(
+        "task-completed",
+        serde_json::json!({
+            "taskId": task_id,
+            "resultPath": out_path
+        }),
+    );
 }
 
 #[tauri::command]
@@ -895,6 +1232,7 @@ struct GetAppSettingsResult {
     debug: bool,
     debug_mode: bool,
     confetti_on_complete: bool,
+    default_output_format: String,
     ffmpeg_path: Option<String>,
     gifski_path: Option<String>,
 }
@@ -907,6 +1245,7 @@ fn get_app_settings(app: AppHandle, cli_debug: State<CliDebugState>) -> Result<G
         theme = %s.theme,
         debug = s.debug,
         cli_debug = cli_debug.cli_debug,
+        default_output_format = %s.default_output_format,
         "get_app_settings: returning settings"
     );
     Ok(GetAppSettingsResult {
@@ -915,6 +1254,7 @@ fn get_app_settings(app: AppHandle, cli_debug: State<CliDebugState>) -> Result<G
         debug: s.debug,
         debug_mode: cli_debug.cli_debug || s.debug,
         confetti_on_complete: s.confetti_on_complete,
+        default_output_format: s.default_output_format,
         ffmpeg_path: s.ffmpeg_path,
         gifski_path: s.gifski_path,
     })
@@ -935,6 +1275,9 @@ fn set_app_settings(app: AppHandle, payload: SetAppSettingsPayload) -> Result<Ok
         theme: payload.theme.unwrap_or(current.theme),
         debug: payload.debug.unwrap_or(current.debug),
         confetti_on_complete: payload.confetti_on_complete.unwrap_or(current.confetti_on_complete),
+        default_output_format: payload
+            .default_output_format
+            .unwrap_or(current.default_output_format),
         ffmpeg_path: payload.ffmpeg_path.or(current.ffmpeg_path),
         gifski_path: payload.gifski_path.or(current.gifski_path),
     };

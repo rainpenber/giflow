@@ -15,9 +15,10 @@ Inspired by Mac gif tool [gifski](https://github.com/sindresorhus/Gifski)
 
 # Features / 功能介绍
 
-- Drag & Drop import | 拖拽导入
-- Time trim & resize based on pixel or percent. | 时间裁切，自定义尺寸（像素/百分比）设置
-- Batch convert based on ffmpeg and gifski | 基于ffmpeg和gifski批量转换
+- File selection or Drag and drop import | 文件选择或者拖拽导入文件
+- MP4 to GIF/Webp convert based on ffmpeg and gifski | MP4 转 GIF/Webp，基于ffmpeg和gifski
+- Batch convert on unified time trim and size settings | 批量转换，统一时间裁切和尺寸设置
+- Duration & size estimate before convert | 转换前显示最终时长与大小预估
   
 # Usage / 使用
 

@@ -1,12 +1,14 @@
-/** 应用设置 (持久化 language, theme, debug, ffmpegPath?, gifskiPath?) — 与后端 AppSettings 端口对齐 */
+/** 应用设置 (持久化 language, theme, debug, defaultOutputFormat, ffmpegPath?, gifskiPath?) — 与后端 AppSettings 端口对齐 */
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import type { OutputFormat } from "../types";
 
 export interface AppSettings {
   language: "system" | "zh" | "en";
   theme: "light" | "dark" | "system";
   debug: boolean;
   confettiOnComplete: boolean;
+  defaultOutputFormat: OutputFormat;
   ffmpegPath?: string;
   gifskiPath?: string;
 }
@@ -18,6 +20,7 @@ export interface AppSettingsPayload {
   debug?: boolean;
   debugMode?: boolean;
   confettiOnComplete?: boolean;
+  defaultOutputFormat?: string;
   ffmpegPath?: string | null;
   gifskiPath?: string | null;
 }
@@ -27,7 +30,12 @@ export const defaultAppSettings: AppSettings = {
   theme: "system",
   debug: false,
   confettiOnComplete: true,
+  defaultOutputFormat: "gif",
 };
+
+function normalizeOutputFormat(v: string | undefined): OutputFormat {
+  return v === "webp" ? "webp" : "gif";
+}
 
 function normalizeLanguage(v: string | undefined): AppSettings["language"] {
   if (v === "system" || v === "en" || v === "zh") return v;
@@ -47,6 +55,7 @@ function payloadToSettings(p: AppSettingsPayload | null): AppSettings {
     theme: normalizeTheme(p.theme),
     debug: p.debug ?? false,
     confettiOnComplete: p.confettiOnComplete ?? true,
+    defaultOutputFormat: normalizeOutputFormat(p.defaultOutputFormat),
     ffmpegPath: p.ffmpegPath ?? undefined,
     gifskiPath: p.gifskiPath ?? undefined,
   };
@@ -108,6 +117,7 @@ export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
     if (patch.theme !== undefined) args.theme = patch.theme;
     if (patch.debug !== undefined) args.debug = patch.debug;
     if (patch.confettiOnComplete !== undefined) args.confettiOnComplete = patch.confettiOnComplete;
+    if (patch.defaultOutputFormat !== undefined) args.defaultOutputFormat = patch.defaultOutputFormat;
     if (patch.ffmpegPath !== undefined) args.ffmpegPath = patch.ffmpegPath ?? null;
     if (patch.gifskiPath !== undefined) args.gifskiPath = patch.gifskiPath ?? null;
     try {

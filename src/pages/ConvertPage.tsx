@@ -1,5 +1,5 @@
-/** Convert page: upload + 转换设置 (FR-001, FR-009, US2, US3) — params 与后端 TaskParamsPayload 对齐 */
-import { useCallback, useEffect, useState } from "react";
+/** Convert page: upload + 转换设置 — WebP 格式 + 双应用到全部（002-webp-apply-split） */
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faList, faPlus, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
@@ -9,6 +9,7 @@ import {
   usePendingVideosStore,
   useCurrentPageStore,
   useTasksStore,
+  useAppSettingsStore,
   persistTasks,
 } from "../stores";
 import { useAddVideos } from "../hooks/useAddVideos";
@@ -18,34 +19,51 @@ import VideoPreview from "../components/VideoPreview";
 import SizeSettings from "../components/SizeSettings";
 import RenderSettings from "../components/RenderSettings";
 import OutputSettings from "../components/OutputSettings";
-import { defaultConversionParams, type ConversionParams } from "../types";
+import SplitConvertButton from "../components/SplitConvertButton";
+import {
+  defaultConversionParams,
+  type ConversionParams,
+  type OutputFormat,
+  type SizeIntentFields,
+} from "../types";
 import { defaultPresetForVideoWidth, WIDTH_PRESET_TO_PX } from "../constants/sizePresets";
 import type { ConversionTask } from "../stores";
 import { logger } from "../lib/logger";
+import { pickSizeIntent, resolveOutputSize } from "../lib/sizeResolve";
+import { estimateOutputSizeBytes, formatEstimatedSize } from "../lib/estimateOutputSize";
 
-function outputPathFor(sourcePath: string, params: ConversionParams): string {
-  const base = sourcePath.replace(/\.[^.]+$/, "") + ".gif";
+type TimeSnap = { inPointSeconds: number; outPointSeconds: number };
+
+function outputPathFor(
+  sourcePath: string,
+  params: Pick<ConversionParams, "outputMode" | "customOutputDir">,
+  format: OutputFormat
+): string {
+  const ext = format === "webp" ? ".webp" : ".gif";
+  const base = sourcePath.replace(/\.[^.]+$/, "") + ext;
   if (params.outputMode === "customDir" && params.customOutputDir) {
     const dir = params.customOutputDir.replace(/[/\\]+$/, "");
-    return `${dir}/${base.split(/[/\\]/).pop() ?? "output.gif"}`;
+    return `${dir}/${base.split(/[/\\]/).pop() ?? `output${ext}`}`;
   }
   return base;
 }
 
-/** 与后端 TaskParamsPayload 对齐：inPointSeconds, outPointSeconds, width (u32), fps, quality, outputPath */
 function buildPayloadParams(
   sourcePath: string,
   params: ConversionParams,
-  outPointSecondsClamped: number
+  outPointSecondsClamped: number,
+  width: number,
+  format: OutputFormat
 ) {
-  const width = Math.max(1, Math.min(4096, params.width ?? 600));
   return {
     inPointSeconds: params.inPointSeconds,
     outPointSeconds: outPointSecondsClamped,
-    width,
+    width: Math.max(1, Math.min(4096, width)),
     fps: params.fps,
     quality: params.quality,
-    outputPath: outputPathFor(sourcePath, params),
+    outputPath: outputPathFor(sourcePath, params, format),
+    outputFormat: format,
+    loop: params.loop,
   };
 }
 
@@ -57,37 +75,92 @@ export default function ConvertPage() {
   const updateVideoParams = usePendingVideosStore((s) => s.updateVideoParams);
   const setPage = useCurrentPageStore((s) => s.setPage);
   const addTasks = useTasksStore((s) => s.addTasks);
-  const { addPaths, pickAndAdd, importDialog } = useAddVideos();
+  const defaultOutputFormat = useAppSettingsStore((s) => s.settings.defaultOutputFormat);
+  const updateSettings = useAppSettingsStore((s) => s.updateSettings);
+  const { pickAndAdd, importDialog } = useAddVideos();
   const isUploadPhase = videos.length === 0;
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [applyToAll, setApplyToAll] = useState(false);
 
-  const [params, setParams] = useState<ConversionParams>(() => ({
-    ...defaultConversionParams,
-    sizePreset: "width600",
+  const [applyTimeToAll, setApplyTimeToAll] = useState(false);
+  const [applySizeToAll, setApplySizeToAll] = useState(false);
+  const [timeSnapshot, setTimeSnapshot] = useState<Map<string, TimeSnap> | null>(null);
+  const [sizeSnapshot, setSizeSnapshot] = useState<Map<string, SizeIntentFields> | null>(null);
+
+  const [sharedTime, setSharedTime] = useState<TimeSnap>({
+    inPointSeconds: defaultConversionParams.inPointSeconds,
+    outPointSeconds: defaultConversionParams.outPointSeconds,
+  });
+  const [sharedSize, setSharedSize] = useState<SizeIntentFields>(() =>
+    pickSizeIntent(defaultConversionParams)
+  );
+  const [batchParams, setBatchParams] = useState(() => ({
+    fps: defaultConversionParams.fps,
+    quality: defaultConversionParams.quality,
+    loop: defaultConversionParams.loop,
+    outputMode: defaultConversionParams.outputMode,
+    customOutputDir: defaultConversionParams.customOutputDir,
   }));
-  const [inPointSeconds, setInPointSeconds] = useState(defaultConversionParams.inPointSeconds);
-  const [outPointSeconds, setOutPointSeconds] = useState(defaultConversionParams.outPointSeconds);
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
 
   const previewVideo =
     (selectedVideoId ? videos.find((v) => v.id === selectedVideoId) : null) ?? videos[0] ?? null;
 
-  const formParams = applyToAll ? params : (previewVideo?.params ?? defaultConversionParams);
-  const formInPoint = applyToAll ? inPointSeconds : (previewVideo?.params.inPointSeconds ?? 0);
-  const formOutPoint = applyToAll ? outPointSeconds : (previewVideo?.params.outPointSeconds ?? 60);
+  const formInPoint = applyTimeToAll
+    ? sharedTime.inPointSeconds
+    : (previewVideo?.params.inPointSeconds ?? 0);
+  const formOutPoint = applyTimeToAll
+    ? sharedTime.outPointSeconds
+    : (previewVideo?.params.outPointSeconds ?? 60);
+
+  const formParams: ConversionParams = useMemo(() => {
+    const base = previewVideo?.params ?? defaultConversionParams;
+    const size = applySizeToAll ? sharedSize : pickSizeIntent(base);
+    return {
+      ...base,
+      ...size,
+      ...batchParams,
+      inPointSeconds: formInPoint,
+      outPointSeconds: formOutPoint,
+      outputFormat: defaultOutputFormat,
+      encoder: defaultOutputFormat === "webp" ? "ffmpeg-webp" : "ffmpeg-gifski",
+    };
+  }, [
+    previewVideo,
+    applySizeToAll,
+    sharedSize,
+    batchParams,
+    formInPoint,
+    formOutPoint,
+    defaultOutputFormat,
+  ]);
 
   const hasOutOfRangeUnified = videos.some(
-    (v) => v.durationSeconds != null && outPointSeconds > v.durationSeconds
+    (v) => v.durationSeconds != null && sharedTime.outPointSeconds > v.durationSeconds
   );
 
-  /** 仅在独立模式下预览视频切换时同步默认入出点。勾选「应用到所有」后不重置，保持用户设置的统一出入点。 */
-  useEffect(() => {
-    if (applyToAll || !previewVideo) return;
-    const dur = previewVideo.durationSeconds ?? 60;
-    setInPointSeconds(0);
-    setOutPointSeconds(dur);
-  }, [applyToAll, previewVideo?.sourcePath]);
+  const outputDurationSec = Math.max(0, formOutPoint - formInPoint);
+  const estimatedOutputLabel = useMemo(() => {
+    const resolved = resolveOutputSize(
+      pickSizeIntent(formParams),
+      previewVideo?.sourceWidth,
+      previewVideo?.sourceHeight
+    );
+    const bytes = estimateOutputSizeBytes({
+      durationSec: outputDurationSec,
+      fps: formParams.fps,
+      width: resolved.width,
+      height: resolved.height,
+      quality: formParams.quality,
+      format: defaultOutputFormat,
+    });
+    return formatEstimatedSize(bytes);
+  }, [
+    outputDurationSec,
+    formParams,
+    previewVideo?.sourceWidth,
+    previewVideo?.sourceHeight,
+    defaultOutputFormat,
+  ]);
 
   useEffect(() => {
     if (videos.length === 0) setSelectedVideoId(null);
@@ -107,97 +180,238 @@ export default function ConvertPage() {
 
   useEffect(() => {
     videos.forEach((v) => {
-      const outSec = applyToAll ? outPointSeconds : v.params.outPointSeconds;
+      const outSec = applyTimeToAll
+        ? sharedTime.outPointSeconds
+        : v.params.outPointSeconds;
       const warn = v.durationSeconds != null && outSec > v.durationSeconds;
       setWarning(v.id, warn);
     });
-  }, [videos, applyToAll, outPointSeconds, setWarning]);
+  }, [videos, applyTimeToAll, sharedTime.outPointSeconds, setWarning]);
 
   useEffect(() => {
-    if (!applyToAll || previewVideo?.sourceWidth == null) return;
+    if (!applySizeToAll || previewVideo?.sourceWidth == null) return;
     const preset = defaultPresetForVideoWidth(previewVideo.sourceWidth);
     const w = WIDTH_PRESET_TO_PX[preset];
-    setParams((p) => {
+    setSharedSize((p) => {
       if (p.sizePreset !== defaultConversionParams.sizePreset) return p;
       if (p.sizePreset === preset) return p;
       return { ...p, sizePreset: preset, width: w ?? p.width, height: w != null ? null : p.height };
     });
-  }, [applyToAll, previewVideo?.sourceWidth]);
+  }, [applySizeToAll, previewVideo?.sourceWidth]);
+
+  const syncSizeToAll = useCallback(
+    (size: SizeIntentFields) => {
+      videos.forEach((v) => updateVideoParams(v.id, size));
+    },
+    [videos, updateVideoParams]
+  );
+
+  const syncTimeToAll = useCallback(
+    (time: TimeSnap) => {
+      videos.forEach((v) => updateVideoParams(v.id, time));
+    },
+    [videos, updateVideoParams]
+  );
 
   const handleParamsChange = useCallback(
     (patch: Partial<ConversionParams>) => {
-      if (applyToAll) {
-        setParams((p) => ({ ...p, ...patch }));
-        if (patch.inPointSeconds != null) setInPointSeconds(patch.inPointSeconds);
-        if (patch.outPointSeconds != null) setOutPointSeconds(patch.outPointSeconds);
-      } else if (previewVideo) {
-        updateVideoParams(previewVideo.id, patch);
+      const sizeKeys: (keyof SizeIntentFields)[] = [
+        "sizePreset",
+        "width",
+        "height",
+        "usePercent",
+        "percent",
+      ];
+      const hasSize = sizeKeys.some((k) => patch[k] !== undefined);
+      const hasBatch =
+        patch.fps !== undefined ||
+        patch.quality !== undefined ||
+        patch.loop !== undefined ||
+        patch.outputMode !== undefined ||
+        patch.customOutputDir !== undefined;
+
+      if (hasBatch) {
+        setBatchParams((b) => ({
+          fps: patch.fps ?? b.fps,
+          quality: patch.quality ?? b.quality,
+          loop: patch.loop ?? b.loop,
+          outputMode: patch.outputMode ?? b.outputMode,
+          customOutputDir:
+            patch.customOutputDir !== undefined ? patch.customOutputDir : b.customOutputDir,
+        }));
+      }
+
+      if (hasSize) {
+        if (applySizeToAll) {
+          setSharedSize((s) => {
+            const next = { ...s, ...pickSizeIntent({ ...s, ...patch }) };
+            syncSizeToAll(next);
+            return next;
+          });
+        } else if (previewVideo) {
+          updateVideoParams(previewVideo.id, pickSizeIntent({ ...previewVideo.params, ...patch }));
+        }
+      }
+
+      if (patch.inPointSeconds != null || patch.outPointSeconds != null) {
+        if (applyTimeToAll) {
+          setSharedTime((t) => {
+            const next = {
+              inPointSeconds: patch.inPointSeconds ?? t.inPointSeconds,
+              outPointSeconds: patch.outPointSeconds ?? t.outPointSeconds,
+            };
+            syncTimeToAll(next);
+            return next;
+          });
+        } else if (previewVideo) {
+          updateVideoParams(previewVideo.id, {
+            ...(patch.inPointSeconds != null ? { inPointSeconds: patch.inPointSeconds } : {}),
+            ...(patch.outPointSeconds != null ? { outPointSeconds: patch.outPointSeconds } : {}),
+          });
+        }
       }
     },
-    [applyToAll, previewVideo, updateVideoParams]
+    [
+      applySizeToAll,
+      applyTimeToAll,
+      previewVideo,
+      updateVideoParams,
+      syncSizeToAll,
+      syncTimeToAll,
+    ]
   );
 
   const handleInPointChange = useCallback(
     (v: number) => {
-      if (applyToAll) setInPointSeconds(v);
-      else if (previewVideo) updateVideoParams(previewVideo.id, { inPointSeconds: v });
-    },
-    [applyToAll, previewVideo, updateVideoParams]
-  );
-  const handleOutPointChange = useCallback(
-    (v: number) => {
-      if (applyToAll) setOutPointSeconds(v);
-      else if (previewVideo) updateVideoParams(previewVideo.id, { outPointSeconds: v });
-    },
-    [applyToAll, previewVideo, updateVideoParams]
-  );
-
-  const handleApplyToAllChange = useCallback(
-    (next: boolean) => {
-      if (next) {
-        if (previewVideo) {
-          setParams(previewVideo.params);
-          setInPointSeconds(previewVideo.params.inPointSeconds);
-          setOutPointSeconds(previewVideo.params.outPointSeconds);
-        }
-        setApplyToAll(true);
-      } else {
-        videos.forEach((v) => {
-          const maxDur = v.durationSeconds ?? outPointSeconds;
-          const outClamped = Math.min(outPointSeconds, maxDur);
-          const inClamped = Math.min(inPointSeconds, Math.max(0, outClamped - 0.01));
-          updateVideoParams(v.id, {
-            ...params,
-            inPointSeconds: inClamped,
-            outPointSeconds: outClamped,
-          });
+      if (applyTimeToAll) {
+        setSharedTime((t) => {
+          const next = { ...t, inPointSeconds: v };
+          syncTimeToAll(next);
+          return next;
         });
-        setApplyToAll(false);
+      } else if (previewVideo) {
+        updateVideoParams(previewVideo.id, { inPointSeconds: v });
       }
     },
-    [previewVideo, videos, params, inPointSeconds, outPointSeconds, updateVideoParams]
+    [applyTimeToAll, previewVideo, updateVideoParams, syncTimeToAll]
+  );
+
+  const handleOutPointChange = useCallback(
+    (v: number) => {
+      if (applyTimeToAll) {
+        setSharedTime((t) => {
+          const next = { ...t, outPointSeconds: v };
+          syncTimeToAll(next);
+          return next;
+        });
+      } else if (previewVideo) {
+        updateVideoParams(previewVideo.id, { outPointSeconds: v });
+      }
+    },
+    [applyTimeToAll, previewVideo, updateVideoParams, syncTimeToAll]
+  );
+
+  const handleApplyTimeChange = useCallback(
+    (next: boolean) => {
+      if (next) {
+        const snap = new Map<string, TimeSnap>();
+        videos.forEach((v) => {
+          snap.set(v.id, {
+            inPointSeconds: v.params.inPointSeconds,
+            outPointSeconds: v.params.outPointSeconds,
+          });
+        });
+        setTimeSnapshot(snap);
+        const seed: TimeSnap = previewVideo
+          ? {
+              inPointSeconds: previewVideo.params.inPointSeconds,
+              outPointSeconds: previewVideo.params.outPointSeconds,
+            }
+          : sharedTime;
+        setSharedTime(seed);
+        syncTimeToAll(seed);
+        setApplyTimeToAll(true);
+      } else {
+        if (timeSnapshot) {
+          timeSnapshot.forEach((time, id) => updateVideoParams(id, time));
+        }
+        setTimeSnapshot(null);
+        setApplyTimeToAll(false);
+      }
+    },
+    [videos, previewVideo, sharedTime, timeSnapshot, syncTimeToAll, updateVideoParams]
+  );
+
+  const handleApplySizeChange = useCallback(
+    (next: boolean) => {
+      if (next) {
+        const snap = new Map<string, SizeIntentFields>();
+        videos.forEach((v) => {
+          snap.set(v.id, pickSizeIntent(v.params));
+        });
+        setSizeSnapshot(snap);
+        const seed = previewVideo
+          ? pickSizeIntent(previewVideo.params)
+          : sharedSize;
+        setSharedSize(seed);
+        syncSizeToAll(seed);
+        setApplySizeToAll(true);
+      } else {
+        if (sizeSnapshot) {
+          sizeSnapshot.forEach((size, id) => updateVideoParams(id, size));
+        }
+        setSizeSnapshot(null);
+        setApplySizeToAll(false);
+      }
+    },
+    [videos, previewVideo, sharedSize, sizeSnapshot, syncSizeToAll, updateVideoParams]
+  );
+
+  const handleFormatChange = useCallback(
+    (format: OutputFormat) => {
+      void updateSettings({ defaultOutputFormat: format });
+    },
+    [updateSettings]
   );
 
   const handleStartConversion = useCallback(async () => {
+    const format = defaultOutputFormat;
     const now = Date.now();
     const tasks: ConversionTask[] = videos.map((v) => {
-      const fullParams = applyToAll
-        ? { ...params, inPointSeconds, outPointSeconds }
-        : v.params;
+      const time: TimeSnap = applyTimeToAll
+        ? sharedTime
+        : {
+            inPointSeconds: v.params.inPointSeconds,
+            outPointSeconds: v.params.outPointSeconds,
+          };
+      const sizeIntent = applySizeToAll ? sharedSize : pickSizeIntent(v.params);
+      const resolved = resolveOutputSize(sizeIntent, v.sourceWidth, v.sourceHeight);
       const outSec =
         v.durationSeconds != null
-          ? Math.min(fullParams.outPointSeconds, v.durationSeconds)
-          : fullParams.outPointSeconds;
+          ? Math.min(time.outPointSeconds, v.durationSeconds)
+          : time.outPointSeconds;
+      const inSec = Math.min(time.inPointSeconds, Math.max(0, outSec - 0.01));
+      const fullParams: ConversionParams = {
+        ...v.params,
+        ...sizeIntent,
+        ...batchParams,
+        inPointSeconds: inSec,
+        outPointSeconds: outSec,
+        width: resolved.width,
+        height: resolved.height,
+        outputFormat: format,
+        encoder: format === "webp" ? "ffmpeg-webp" : "ffmpeg-gifski",
+      };
       return {
         id: crypto.randomUUID(),
         sourcePath: v.sourcePath,
         displayName: v.displayName,
         fileSize: v.fileSize,
         thumbnailUrl: v.thumbnailUrl,
-        params: { ...fullParams, outPointSeconds: outSec },
+        params: fullParams,
         status: "running" as const,
         progressPercent: 0,
-        progressMessage: "等待中",
+        progressMessage: t("queue.phase.queued"),
         resultPath: null,
         errorLog: null,
         createdAt: now,
@@ -207,10 +421,16 @@ export default function ConvertPage() {
     const payload = tasks.map((t) => ({
       id: t.id,
       sourcePath: t.sourcePath,
-      params: buildPayloadParams(t.sourcePath, t.params, t.params.outPointSeconds),
+      params: buildPayloadParams(
+        t.sourcePath,
+        t.params,
+        t.params.outPointSeconds,
+        t.params.width ?? 600,
+        format
+      ),
     }));
     try {
-      logger.info("start_conversion", { taskCount: payload.length, payload });
+      logger.info("start_conversion", { taskCount: payload.length, format, payload });
       await invoke("start_conversion", { tasks: payload });
       addTasks(tasks);
       await persistTasks();
@@ -219,7 +439,19 @@ export default function ConvertPage() {
     } catch (e) {
       logger.error("start_conversion failed", e);
     }
-  }, [videos, applyToAll, params, inPointSeconds, outPointSeconds, addTasks, clearPending, setPage]);
+  }, [
+    videos,
+    applyTimeToAll,
+    applySizeToAll,
+    sharedTime,
+    sharedSize,
+    batchParams,
+    defaultOutputFormat,
+    addTasks,
+    clearPending,
+    setPage,
+    t,
+  ]);
 
   const onDragEnter = useCallback((e: React.DragEvent) => {
     if (e.dataTransfer.types.includes("Files")) {
@@ -236,29 +468,24 @@ export default function ConvertPage() {
   const onDragLeave = useCallback((e: React.DragEvent) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDraggingOver(false);
   }, []);
-  const onDrop = useCallback(
-    (e: React.DragEvent) => {
-      setIsDraggingOver(false);
-      if (!e.dataTransfer.types.includes("Files")) return;
+  /** 仅清 UI / 阻止默认打开；入库由 useAddVideos 的 files-dropped 统一处理 */
+  const onDrop = useCallback((e: React.DragEvent) => {
+    setIsDraggingOver(false);
+    if (e.dataTransfer.types.includes("Files")) {
       e.preventDefault();
-      const files = e.dataTransfer.files;
-      const paths = files?.length
-        ? Array.from(files)
-            .map((f) => (f as File & { path?: string }).path)
-            .filter((p): p is string => !!p)
-        : [];
-      if (paths.length > 0) {
-        void addPaths(paths);
-      }
-    },
-    [addPaths]
-  );
+      e.stopPropagation();
+    }
+  }, []);
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden p-4">
       {isUploadPhase ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <UploadArea />
+          <UploadArea
+            pickAndAdd={pickAndAdd}
+            importDialog={importDialog}
+            videoCount={videos.length}
+          />
         </div>
       ) : (
         <>
@@ -305,32 +532,32 @@ export default function ConvertPage() {
                   <RenderSettings
                     params={formParams}
                     onChange={handleParamsChange}
-                    applyToAll={applyToAll}
-                    onApplyToAllChange={handleApplyToAllChange}
-                    trailing={
-                      <span className="text-sm">
-                        <span style={{ color: "var(--content-color)" }}>{t("convert.finalGifDuration")} </span>
-                        <span className="tabular-nums" style={{ color: "var(--content-color)" }}>
-                          {Math.round((formOutPoint - formInPoint) * 10) / 10} {t("convert.seconds")}
-                        </span>
-                      </span>
-                    }
+                    applyTimeToAll={applyTimeToAll}
+                    onApplyTimeToAllChange={handleApplyTimeChange}
+                    applySizeToAll={applySizeToAll}
+                    onApplySizeToAllChange={handleApplySizeChange}
                   />
                 </div>
                 <div
-                  className="flex shrink-0 items-end gap-4 border-t pt-4"
+                  className="flex shrink-0 items-end gap-3 border-t pt-3"
                   style={{ borderColor: "var(--split-color)" }}
                 >
                   <div className="min-w-0 flex-1">
                     <OutputSettings params={formParams} onChange={handleParamsChange} />
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleStartConversion}
-                    className="primary-color h-10 shrink-0 rounded-lg px-4 py-2 text-sm font-medium"
-                  >
-                    {t("convert.startConversion")}
-                  </button>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <p className="text-xs tabular-nums" style={{ color: "var(--desc-color)" }}>
+                      {t("convert.finalDurationEstimate", {
+                        duration: Math.round(outputDurationSec * 10) / 10,
+                        size: estimatedOutputLabel,
+                      })}
+                    </p>
+                    <SplitConvertButton
+                      outputFormat={defaultOutputFormat}
+                      onStart={() => void handleStartConversion()}
+                      onFormatChange={handleFormatChange}
+                    />
+                  </div>
                 </div>
               </section>
               <section
@@ -363,7 +590,7 @@ export default function ConvertPage() {
                       </span>
                     </div>
                   )}
-                  {applyToAll && (videos.length > 1 || hasOutOfRangeUnified) && (
+                  {applyTimeToAll && (videos.length > 1 || hasOutOfRangeUnified) && (
                     <div className="mb-2 flex flex-col gap-1.5">
                       {videos.length > 1 && (
                         <div

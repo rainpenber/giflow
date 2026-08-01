@@ -1,44 +1,42 @@
-/** 借鉴自 BiliTools：上传/备选区 — wrapper + 标题行 + 空状态/拖拽区（铺满整块） */
+/** 上传/备选区 — 拖拽仅作视觉反馈；入库由 Tauri files-dropped（ConvertPage 的 useAddVideos）统一处理 */
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCloudArrowUp, faFilm } from "@fortawesome/free-solid-svg-icons";
 import { faFolderOpen } from "@fortawesome/free-regular-svg-icons";
-import { useAddVideos } from "../hooks/useAddVideos";
 
-export default function UploadArea() {
+export interface UploadAreaProps {
+  pickAndAdd: () => void;
+  importDialog: { done: number; total: number } | null;
+  videoCount: number;
+}
+
+export default function UploadArea({
+  pickAndAdd,
+  importDialog,
+  videoCount,
+}: UploadAreaProps) {
   const { t } = useTranslation();
-  const { addPaths, pickAndAdd, importDialog, videos } = useAddVideos();
 
-  const onDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      const files = e.dataTransfer.files;
-      const pathsFromDom = files?.length
-        ? Array.from(files)
-            .map((f) => (f as File & { path?: string }).path)
-            .filter((p): p is string => !!p)
-        : [];
-      if (pathsFromDom.length > 0) {
-        void addPaths(pathsFromDom);
-      }
-    },
-    [addPaths]
-  );
+  /** 阻止浏览器默认打开文件；真正添加走 Tauri Drop，避免与 files-dropped 双触发 */
+  const onDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
 
   const onDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
   }, []);
 
-  const count = videos.length;
-
   return (
     <>
       <div className="flex h-full min-h-0 flex-1 flex-col">
         <div className="mb-2 flex shrink-0 items-center gap-2">
           <FontAwesomeIcon icon={faFilm} style={{ color: "var(--content-color)" }} />
-          <span className="text-sm font-medium" style={{ color: "var(--content-color)" }}>{t("convert.pendingCount", { count })}</span>
+          <span className="text-sm font-medium" style={{ color: "var(--content-color)" }}>
+            {t("convert.pendingCount", { count: videoCount })}
+          </span>
         </div>
         <div
           role="button"
@@ -88,7 +86,11 @@ export default function UploadArea() {
               borderColor: "var(--split-color)",
             }}
           >
-            <h2 id="import-dialog-title" className="text-sm font-medium" style={{ color: "var(--content-color)" }}>
+            <h2
+              id="import-dialog-title"
+              className="text-sm font-medium"
+              style={{ color: "var(--content-color)" }}
+            >
               {t("convert.readingVideos")}
             </h2>
             <p className="desc mt-2 text-sm">

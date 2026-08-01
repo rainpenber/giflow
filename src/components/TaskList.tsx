@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faVideo, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faSpinner, faVideo, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useTasksStore, persistTasks, type ConversionTask } from "../stores";
 import { invoke } from "@tauri-apps/api/core";
+import { copyResultToClipboard } from "../lib/copyResult";
 
 export interface TaskListProps {
   /** When provided, show only these tasks (e.g. filtered by tab); otherwise all tasks */
@@ -76,9 +77,11 @@ function TaskRow({
     }
   };
   const handleCopy = () => {
-    if (task.resultPath)
-      invoke("copy_image_to_clipboard", { path: task.resultPath });
+    if (task.resultPath) void copyResultToClipboard(task.resultPath);
   };
+  const isWebp =
+    task.params.outputFormat === "webp" ||
+    (task.resultPath?.toLowerCase().endsWith(".webp") ?? false);
 
   return (
     <li
@@ -100,7 +103,10 @@ function TaskRow({
           <p className="desc text-xs">{formatSize(task.fileSize)}</p>
         </div>
         <div className="ml-1 flex shrink-0 items-center gap-1">
-          <span className="desc shrink-0 text-xs">
+          <span className="desc flex shrink-0 items-center gap-1.5 text-xs">
+            {(task.status === "running" || task.status === "paused") && (
+              <FontAwesomeIcon icon={faSpinner} className="animate-spin" aria-hidden />
+            )}
             {task.status === "cancelled"
               ? t("queue.statusCancelled")
               : task.progressMessage || task.status}
@@ -127,8 +133,17 @@ function TaskRow({
               style={{ width: `${task.progressPercent}%`, backgroundColor: "var(--primary-color)" }}
             />
           </div>
+          <span className="desc shrink-0 tabular-nums text-xs">
+            {Math.round(task.progressPercent)}%
+          </span>
           {task.status === "running" && onPause && (
-            <button type="button" onClick={() => onPause(task.id)} className="shrink-0 rounded border px-2 py-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => onPause(task.id)}
+              disabled={isWebp}
+              title={isWebp ? t("queue.pauseUnavailableForWebp") : undefined}
+              className="shrink-0 rounded border px-2 py-0.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+            >
               {t("queue.pause")}
             </button>
           )}

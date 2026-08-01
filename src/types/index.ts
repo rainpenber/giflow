@@ -1,4 +1,6 @@
-/** Types per data-model.md (Phase 3 US1) */
+/** Types per data-model.md (001 + 002-webp-apply-split) */
+
+export type OutputFormat = "gif" | "webp";
 
 export interface PendingVideo {
   id: string;
@@ -30,7 +32,14 @@ export interface ConversionParams {
   customOutputDir: string | null;
   inPointSeconds: number;
   outPointSeconds: number;
+  /** 任务快照用；表单侧通常取自 AppSettings.defaultOutputFormat */
+  outputFormat?: OutputFormat;
 }
+
+export type SizeIntentFields = Pick<
+  ConversionParams,
+  "sizePreset" | "width" | "height" | "usePercent" | "percent"
+>;
 
 export const defaultConversionParams: ConversionParams = {
   sizePreset: "width600",
@@ -46,4 +55,5 @@ export const defaultConversionParams: ConversionParams = {
   customOutputDir: null,
   inPointSeconds: 0,
   outPointSeconds: 60,
+  outputFormat: "gif",
 };

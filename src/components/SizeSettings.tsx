@@ -1,5 +1,5 @@
 /** 借鉴自 BiliTools：尺寸预设 + 百分比 + 宽高输入 — 与后端 params.width 对齐 */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Dropdown from "./Dropdown";
 import Toggle from "./Toggle";
@@ -17,6 +17,8 @@ export interface SizeSettingsProps {
   sourceWidth?: number | null;
   sourceHeight?: number | null;
   onChange: (patch: Partial<ConversionParams>) => void;
+  /** 渲染在宽高/帧率行最右侧（如最终时长） */
+  trailing?: ReactNode;
 }
 
 function clampNum(v: number, min: number, max: number): number {
@@ -37,6 +39,7 @@ export default function SizeSettings({
   sourceWidth,
   sourceHeight,
   onChange,
+  trailing,
 }: SizeSettingsProps) {
   const { t } = useTranslation();
   const [widthInput, setWidthInput] = useState(
@@ -257,6 +260,7 @@ export default function SizeSettings({
             className="max-w-24"
           />
         </div>
+        {trailing != null && <div className="ml-auto shrink-0">{trailing}</div>}
       </div>
     </div>
   );
