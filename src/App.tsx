@@ -7,8 +7,10 @@ import type { ConversionTask } from "./stores";
 import TitleBar from "./components/TitleBar";
 import Sidebar from "./components/Sidebar";
 import ConvertPage from "./pages/ConvertPage";
+import DownloadPage from "./pages/DownloadPage";
 import QueuePage from "./pages/QueuePage";
 import SettingsPage from "./pages/SettingsPage";
+import DeepLinkBridge from "./components/DeepLinkBridge";
 import "./App.css";
 
 /** 借鉴自 BiliTools：主页面切换动画（slide 上滑 + 淡入，out-in） */
@@ -101,6 +103,7 @@ function App() {
 
   return (
     <div className="app-layout flex h-screen w-screen flex-col overflow-hidden rounded-2xl">
+      <DeepLinkBridge />
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
@@ -109,16 +112,25 @@ function App() {
             {page === "convert" && (
               <motion.div
                 key="convert"
-                className="flex min-h-0 h-full flex-1 flex-col"
+                className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
                 {...pageTransition}
               >
                 <ConvertPage />
               </motion.div>
             )}
+            {page === "download" && (
+              <motion.div
+                key="download"
+                className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+                {...pageTransition}
+              >
+                <DownloadPage />
+              </motion.div>
+            )}
             {page === "queue" && (
               <motion.div
                 key="queue"
-                className="flex min-h-0 h-full flex-1 flex-col"
+                className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
                 {...pageTransition}
               >
                 <QueuePage />
@@ -127,7 +139,7 @@ function App() {
             {page === "settings" && (
               <motion.div
                 key="settings"
-                className="flex min-h-0 h-full flex-1 flex-col"
+                className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
                 {...pageTransition}
               >
                 <SettingsPage />

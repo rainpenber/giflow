@@ -1,0 +1,22 @@
+{
+  "name": "giflow-bilibili",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Giflow Bilibili userscript (Tampermonkey / Userscripts)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-monkey": "^5.0.8",
+    "vitest": "^3.1.4"
+  },
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@9.15.0"
+}

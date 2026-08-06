@@ -28,7 +28,7 @@ export interface ConversionParams {
   fps: number;
   quality: number;
   loop: boolean;
-  outputMode: "sourceDir" | "customDir";
+  outputMode: "sourceDir" | "customDir" | "downloadsDir";
   customOutputDir: string | null;
   inPointSeconds: number;
   outPointSeconds: number;

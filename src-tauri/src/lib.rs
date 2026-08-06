@@ -1,5 +1,7 @@
 //! Tauri commands (Phase 2 + Phase 3 + Phase 4). See specs/001-giflow/contracts/tauri-commands-events.md
 
+mod bili;
+
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -163,6 +165,20 @@ pub struct AppSettings {
     pub default_output_format: String,
     pub ffmpeg_path: Option<String>,
     pub gifski_path: Option<String>,
+    #[serde(default)]
+    pub bili_auto_cleanup_enabled: bool,
+    #[serde(default = "default_bili_auto_cleanup_days")]
+    pub bili_auto_cleanup_days: u32,
+    #[serde(default = "default_bili_cache_location_mode")]
+    pub bili_cache_location_mode: String,
+    pub bili_cache_custom_path: Option<String>,
+}
+
+fn default_bili_auto_cleanup_days() -> u32 {
+    7
+}
+fn default_bili_cache_location_mode() -> String {
+    "appData".to_string()
 }
 
 fn default_language() -> String { "system".to_string() }
@@ -181,6 +197,10 @@ impl Default for AppSettings {
             default_output_format: default_output_format(),
             ffmpeg_path: None,
             gifski_path: None,
+            bili_auto_cleanup_enabled: false,
+            bili_auto_cleanup_days: default_bili_auto_cleanup_days(),
+            bili_cache_location_mode: default_bili_cache_location_mode(),
+            bili_cache_custom_path: None,
         }
     }
 }
@@ -196,6 +216,10 @@ pub struct SetAppSettingsPayload {
     pub default_output_format: Option<String>,
     pub ffmpeg_path: Option<String>,
     pub gifski_path: Option<String>,
+    pub bili_auto_cleanup_enabled: Option<bool>,
+    pub bili_auto_cleanup_days: Option<u32>,
+    pub bili_cache_location_mode: Option<String>,
+    pub bili_cache_custom_path: Option<String>,
 }
 
 // ---------- start_conversion payload ----------
@@ -303,6 +327,17 @@ fn select_output_dir() -> Result<SelectOutputDirResult, String> {
     let path = rfd::FileDialog::new().pick_folder().map(|p| p.to_string_lossy().into_owned());
     tracing::info!(selected = path.is_some(), path = ?path, "select_output_dir: dialog finished");
     Ok(SelectOutputDirResult { path })
+}
+
+#[tauri::command]
+fn get_downloads_dir(app: AppHandle) -> Result<SelectOutputDirResult, String> {
+    let path = app
+        .path()
+        .download_dir()
+        .map_err(|e| format!("无法解析系统下载目录: {}", e))?
+        .to_string_lossy()
+        .into_owned();
+    Ok(SelectOutputDirResult { path: Some(path) })
 }
 
 fn resolve_ffprobe_path(app: &AppHandle) -> String {
@@ -1235,6 +1270,10 @@ struct GetAppSettingsResult {
     default_output_format: String,
     ffmpeg_path: Option<String>,
     gifski_path: Option<String>,
+    bili_auto_cleanup_enabled: bool,
+    bili_auto_cleanup_days: u32,
+    bili_cache_location_mode: String,
+    bili_cache_custom_path: Option<String>,
 }
 
 #[tauri::command]
@@ -1257,6 +1296,10 @@ fn get_app_settings(app: AppHandle, cli_debug: State<CliDebugState>) -> Result<G
         default_output_format: s.default_output_format,
         ffmpeg_path: s.ffmpeg_path,
         gifski_path: s.gifski_path,
+        bili_auto_cleanup_enabled: s.bili_auto_cleanup_enabled,
+        bili_auto_cleanup_days: s.bili_auto_cleanup_days,
+        bili_cache_location_mode: s.bili_cache_location_mode,
+        bili_cache_custom_path: s.bili_cache_custom_path,
     })
 }
 
@@ -1280,6 +1323,27 @@ fn set_app_settings(app: AppHandle, payload: SetAppSettingsPayload) -> Result<Ok
             .unwrap_or(current.default_output_format),
         ffmpeg_path: payload.ffmpeg_path.or(current.ffmpeg_path),
         gifski_path: payload.gifski_path.or(current.gifski_path),
+        bili_auto_cleanup_enabled: payload
+            .bili_auto_cleanup_enabled
+            .unwrap_or(current.bili_auto_cleanup_enabled),
+        bili_auto_cleanup_days: {
+            let d = payload
+                .bili_auto_cleanup_days
+                .unwrap_or(current.bili_auto_cleanup_days);
+            match d {
+                1 | 3 | 5 | 7 | 14 | 30 => d,
+                _ => current.bili_auto_cleanup_days,
+            }
+        },
+        // 换根须走 bili_cache_set_location；此处仅同步展示字段，不单独处理迁移
+        bili_cache_location_mode: payload
+            .bili_cache_location_mode
+            .unwrap_or(current.bili_cache_location_mode),
+        bili_cache_custom_path: match payload.bili_cache_custom_path {
+            Some(s) if s.is_empty() => None,
+            Some(s) => Some(s),
+            None => current.bili_cache_custom_path,
+        },
     };
     tracing::info!(
         path = %path.display(),
@@ -1357,11 +1421,72 @@ pub fn run(cli_debug: bool) {
     let _guard = init_tracing(cli_debug);
     tracing::info!(cli_debug, "app runtime starting");
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // deep-link feature 已在回调前调用 handle_cli_arguments → on_open_url；
+            // 此处勿再 spawn_handle，否则同一 giflow:// 会提交两次任务。
+            tracing::info!(?argv, "single-instance: second launch (focus only)");
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_focus();
+                let _ = w.unminimize();
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(CliDebugState { cli_debug })
         .manage(PauseState::default())
         .manage(RunningTasks::default())
+        .setup(|app| {
+            bili::auth::spawn_startup_validate(app.handle().clone());
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                match bili::cache::run_auto_cleanup(&handle) {
+                    Ok(keys) => {
+                        if !keys.is_empty() {
+                            bili::download::mark_cleared_for_keys(&keys);
+                            tracing::info!(count = keys.len(), "bili auto cleanup finished");
+                        }
+                    }
+                    Err(e) => tracing::warn!(error = %e, "bili auto cleanup failed"),
+                }
+            });
+
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(e) = app.deep_link().register_all() {
+                    tracing::warn!(error = %e, "deep-link register_all failed");
+                }
+            }
+
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        bili::scheme::spawn_handle(handle.clone(), url.to_string());
+                    }
+                });
+                // 冷启动：优先 deep-link 插件；若无结果再扫 argv（避免与 get_current 重复）
+                let mut handled = false;
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    if !urls.is_empty() {
+                        handled = true;
+                        for url in urls {
+                            bili::scheme::spawn_handle(app.handle().clone(), url.to_string());
+                        }
+                    }
+                }
+                if !handled {
+                    let argv: Vec<String> = std::env::args().collect();
+                    for url in bili::scheme::extract_giflow_urls(&argv) {
+                        bili::scheme::spawn_handle(app.handle().clone(), url);
+                    }
+                }
+            }
+
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(drag_event) = event {
                 match drag_event {
@@ -1394,6 +1519,7 @@ pub fn run(cli_debug: bool) {
             apply_window_effect,
             select_video_files,
             select_output_dir,
+            get_downloads_dir,
             get_video_metadata,
             get_video_thumbnail,
             start_conversion,
@@ -1410,6 +1536,27 @@ pub fn run(cli_debug: bool) {
             open_logs_dir,
             get_persisted_tasks,
             set_persisted_tasks,
+            bili::commands::bili_auth_status,
+            bili::commands::bili_auth_start_qr,
+            bili::commands::bili_auth_poll_qr,
+            bili::commands::bili_auth_logout,
+            bili::commands::bili_resolve,
+            bili::commands::bili_list_qualities,
+            bili::commands::bili_download_submit,
+            bili::commands::bili_download_continue_guest,
+            bili::commands::bili_download_resume_after_login,
+            bili::commands::bili_download_pause,
+            bili::commands::bili_download_resume,
+            bili::commands::bili_download_cancel,
+            bili::commands::bili_download_remove,
+            bili::commands::bili_download_redownload,
+            bili::commands::bili_download_list,
+            bili::commands::bili_download_open_convert,
+            bili::commands::bili_download_accept_downgrade,
+            bili::commands::bili_cache_preview_delete,
+            bili::commands::bili_cache_confirm_delete,
+            bili::commands::bili_cache_set_location,
+            bili::commands::bili_cache_resolve_root,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

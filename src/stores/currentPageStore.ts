@@ -1,7 +1,7 @@
 /** Current page: convert | queue | settings (FR-009a) */
 import { create } from "zustand";
 
-export type PageId = "convert" | "queue" | "settings";
+export type PageId = "convert" | "download" | "queue" | "settings";
 
 interface CurrentPageState {
   page: PageId;

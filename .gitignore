@@ -16,6 +16,8 @@ pnpm-debug.log*
 *.njsproj
 *.sln
 *.sw?
+.env*
+*.rs.bk
 
 # AI related
 /ref

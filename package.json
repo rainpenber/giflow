@@ -4,12 +4,13 @@
   "version": "0.2.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build:tauri": "tauri build",
-    "build:green": "tauri build --no-bundle",
+    "dev": "node scripts/with-cargo.mjs tauri dev",
+    "dev:web": "vite",
+    "build:tauri": "node scripts/with-cargo.mjs tauri build",
+    "build:green": "node scripts/with-cargo.mjs tauri build --no-bundle",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "node scripts/with-cargo.mjs tauri"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^6.7.2",

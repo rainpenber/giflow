@@ -19,7 +19,11 @@ Inspired by Mac gif tool [gifski](https://github.com/sindresorhus/Gifski)
 - MP4 to GIF/Webp convert based on ffmpeg and gifski | MP4 转 GIF/Webp，基于ffmpeg和gifski
 - Batch convert on unified time trim and size settings | 批量转换，统一时间裁切和尺寸设置
 - Duration & size estimate before convert | 转换前显示最终时长与大小预估
-  
+- **Bilibili UGC download** (QR login, quality pick, pause/resume/cancel, local cache) | **B 站投稿下载**（扫码登录、选画质、暂停/继续/取消、本地缓存）
+- Configurable cache root (AppData / beside exe `bilicache` / custom) + optional auto-cleanup | 可配置缓存目录与按天自动清理
+- Deep link `giflow://import` + Tampermonkey userscript (hold **G**) | 深链导入 + 油猴按住 **G** 标定片段
+- No system tray; closing the window quits | **无托盘**；关窗即退出
+
 # Usage / 使用
 
 ## Download & Use / 下载与使用
@@ -31,6 +35,17 @@ WebView 兼容性：Giflow 使用系统 WebView（Windows 上为 WebView2）。
 
 Most Windows 10/11 systems already include WebView2; if not, install Microsoft Edge WebView2 Runtime (Evergreen).
 多数 Windows 10/11 已内置 WebView2；如无，请安装 Microsoft Edge WebView2 Runtime（Evergreen）。
+
+### Bilibili download & userscript / B 站下载与油猴
+
+1. Open **Settings** → scan to log in (optional; guest max 480P).  
+   打开**设置**扫码登录（可选；未登录最高 480P）。
+2. Open **Download**, paste a BV / `bilibili.com/video` URL, pick quality, download.  
+   打开**下载**页粘贴 BV 或投稿链接，选画质后下载。
+3. Cache lives under the configured root (default AppData `bili-cache`). Change location in Settings with migrate/keep/abandon.  
+   缓存落在所选根目录（默认应用数据下 `bili-cache`）；设置中可切换并选择迁移/保留/放弃指向。
+4. Userscript: build `userscripts/giflow-bilibili` (`npm run build`) and install `dist/*.user.js`. Hold **G** on supported pages → confirm → `giflow://` opens Giflow.  
+   油猴：在 `userscripts/giflow-bilibili` 执行 `npm run build`，安装产物；支持页按住 **G** 标定后唤起应用。
 
 TODO:
  - [ ] Pack built-in webview for system below windows 11 | 为win11以下系统打包webview版本
@@ -47,6 +62,14 @@ Clone the repo, then install dependencies and build:
 pnpm install
 pnpm build
 pnpm tauri build
+```
+
+开发调试桌面窗口请用：
+
+```bash
+pnpm run dev
+# 等价于 pnpm tauri dev（会启动 Vite + 原生窗口）
+# 仅前端：pnpm run dev:web
 ```
 
 If you want a green build (no installer bundle):

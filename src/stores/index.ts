@@ -15,3 +15,4 @@ export {
   type AppSettings,
   type AppSettingsPayload,
 } from "./appSettingsStore";
+export { useDownloadTasksStore } from "./downloadTasksStore";

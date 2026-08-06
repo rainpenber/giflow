@@ -34,3 +34,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
 chrono = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "rustls-tls"] }
+url = "2"
+md-5 = "0.10"
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+tokio = { version = "1", features = ["time", "rt"] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }

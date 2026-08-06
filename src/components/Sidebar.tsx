@@ -1,13 +1,14 @@
-/** 借鉴自 BiliTools：左侧边栏导航 — 转换 / 任务队列 / 设置 + 底部夜间模式切换 */
+/** 借鉴自 BiliTools：左侧边栏导航 — 转换 / 下载 / 任务队列 / 设置 + 底部夜间模式切换 */
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFilm, faGear, faList, faMoon, faSun } from "@fortawesome/free-solid-svg-icons";
+import { faDownload, faFilm, faGear, faList, faMoon, faSun } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
 import { useCurrentPageStore, useAppSettingsStore, type PageId } from "../stores";
 
-const TAB_IDS: PageId[] = ["convert", "queue", "settings"];
+const TAB_IDS: PageId[] = ["convert", "download", "queue", "settings"];
 
-const TAB_ICONS: Record<PageId, typeof faFilm | typeof faList | typeof faGear> = {
+const TAB_ICONS: Record<PageId, typeof faFilm | typeof faDownload | typeof faList | typeof faGear> = {
   convert: faFilm,
+  download: faDownload,
   queue: faList,
   settings: faGear,
 };
