@@ -1,86 +1,155 @@
-# Overview / 项目简介
+<div align="center">
 
-Giflow is a windows desktop tool to convert videos into high-quality GIFs with precise trimming and preview.
-Giflow 是一款Windows桌面端视频转 GIF 工具，支持精确截取与预览。
+# Giflow
 
-Inspired by Mac gif tool [gifski](https://github.com/sindresorhus/Gifski)
-灵感来自MacOS上的GIF工具[gifski](https://github.com/sindresorhus/Gifski)
+[简体中文](./README.md) | [English](./README_EN.md)
 
+Windows 桌面端视频转 GIF 工具
+本地视频转换GIF/WebP工具。
+快速截取 B 站视频并一键导出GIF片段。
+<img width="852" height="479" alt="export-1786116195355" src="https://github.com/user-attachments/assets/eaedc1e2-e0ad-45be-9b80-3cc5ac4858bc" />
 
-## Screenshots / 截图
-<img width="1599" height="1110" alt="main page" src="https://github.com/user-attachments/assets/10ffe8d1-f9ef-45b1-bc11-fe9a6a930dfc" />
-<img width="1599" height="1110" alt="covert settings" src="https://github.com/user-attachments/assets/9a843ccc-ac60-402a-a1ec-d3ba828a9cf9" />
-<img width="1599" height="1110" alt="finishing page" src="https://github.com/user-attachments/assets/2093a523-4cba-4545-adfc-062477cfc2d7" />
+灵感来自 macOS 上的 [Gifski](https://github.com/sindresorhus/Gifski)
+ 
+</div>
 
+---
 
-# Features / 功能介绍
+## 主要功能
 
-- File selection or Drag and drop import | 文件选择或者拖拽导入文件
-- MP4 to GIF/Webp convert based on ffmpeg and gifski | MP4 转 GIF/Webp，基于ffmpeg和gifski
-- Batch convert on unified time trim and size settings | 批量转换，统一时间裁切和尺寸设置
-- Duration & size estimate before convert | 转换前显示最终时长与大小预估
-- **Bilibili UGC download** (QR login, quality pick, pause/resume/cancel, local cache) | **B 站投稿下载**（扫码登录、选画质、暂停/继续/取消、本地缓存）
-- Configurable cache root (AppData / beside exe `bilicache` / custom) + optional auto-cleanup | 可配置缓存目录与按天自动清理
-- Deep link `giflow://import` + Tampermonkey userscript (hold **G**) | 深链导入 + 油猴按住 **G** 标定片段
-- Resident tray (single process, WebView stays alive): protocol + autostart; close asks / minimize (hide to tray) / quit | **常驻托盘**（单进程，WebView 不销毁）：协议与开机自启；关窗可询问 / 最小化(隐藏到托盘) / 退出
+- **本地转换**：选择或拖拽导入视频，基于 ffmpeg 与 gifski 转为 GIF / WebP
+- **精确裁切**：统一设置起止时间与输出尺寸，转换前显示时长与体积预估
+- **批量处理**：多文件共用同一套时间与尺寸设置
+- **B 站视频转换**：可以快速下载b站视频并转换为GIF
+- **油猴联动**：在 B 站播放页按住 **G** 标定出入点，通过 `giflow://` 深链发送到桌面端
 
-# Usage / 使用
+## 截图
 
-## Download & Use / 下载与使用
-Download the [latest Release](https://github.com/rainpenber/giflow/releases/), unzip, and run the executable.
-下载[最新发布](https://github.com/rainpenber/giflow/releases/)下的文件，解压后直接运行可执行文件即可。
+<img width="1599" height="1110" alt="主界面" src="https://github.com/user-attachments/assets/10ffe8d1-f9ef-45b1-bc11-fe9a6a930dfc" />
+<img width="1599" height="1110" alt="转换设置" src="https://github.com/user-attachments/assets/9a843ccc-ac60-402a-a1ec-d3ba828a9cf9" />
+<img width="1599" height="1110" alt="完成页" src="https://github.com/user-attachments/assets/2093a523-4cba-4545-adfc-062477cfc2d7" />
 
-WebView compatibility: Giflow uses the system WebView (WebView2 on Windows).
-WebView 兼容性：Giflow 使用系统 WebView（Windows 上为 WebView2）。
+## 安装
 
-Most Windows 10/11 systems already include WebView2; if not, install Microsoft Edge WebView2 Runtime (Evergreen).
-多数 Windows 10/11 已内置 WebView2；如无，请安装 Microsoft Edge WebView2 Runtime（Evergreen）。
+### 系统要求
 
-### Bilibili download & userscript / B 站下载与油猴
+- Windows 10 / 11
+- 系统已安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)（多数系统已内置）
 
-1. Open **Settings** → scan to log in (optional; guest max 480P).  
-   打开**设置**扫码登录（可选；未登录最高 480P）。
-2. Open **Download**, paste a BV / `bilibili.com/video` URL, pick quality, download.  
-   打开**下载**页粘贴 BV 或投稿链接，选画质后下载。
-3. Cache lives under the configured root (default AppData `bili-cache`). Change location in Settings with migrate/keep/abandon.  
-   缓存落在所选根目录（默认应用数据下 `bili-cache`）；设置中可切换并选择迁移/保留/放弃指向。
-4. Userscript: build `userscripts/giflow-bilibili` (`npm run build`) and install `dist/*.user.js`. Hold **G** on supported pages → confirm → `giflow://` opens Giflow.  
-   油猴：在 `userscripts/giflow-bilibili` 执行 `npm run build`，安装产物；支持页按住 **G** 标定后唤起应用。
+### 下载桌面端
 
-TODO:
- - [ ] Pack built-in webview for system below windows 11 | 为win11以下系统打包webview版本
+1. 打开 [Releases](https://github.com/rainpenber/giflow/releases/) 下载最新压缩包
+2. 解压后运行 `giflow.exe`
 
 
-## Build from Source / 下载与编译
-Prerequisites: Node.js, pnpm, Rust toolchain, and Tauri CLI.
-准备环境：Node.js、pnpm、Rust 工具链，以及 Tauri CLI。
+遇到问题可运行压缩包内的调试脚本（如 `以调试模式运行.bat` / `giflow-debug.bat`），复现问题后将 `log` 目录中的日志附到 [Issue](https://github.com/rainpenber/giflow/issues)。
 
-Clone the repo, then install dependencies and build:
-克隆仓库后，安装依赖并构建：
+### 油猴脚本实现B站视频快速截取为GIF
+
+1. 需浏览器安装 [Tampermonkey](https://tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)。
+
+2. 下载安装脚本
+| Greasyfork | GithubReleases |
+| --- | --- |
+| [在线安装（推荐）](https://greasyfork.org/zh-CN/scripts/590323-giflow-bilibili-%E5%AF%BC%E5%85%A5)| [手动安装](https://github.com/rainpenber/giflow/releases/) |
+
+3. 在脚本管理器中导入 / 安装该文件
+4. 至少打开过一次 Giflow，确保深链可用
+
+## 使用
+
+### 本地视频转 GIF
+
+1. 启动 Giflow，通过文件选择或拖拽导入视频
+2. 设置起止时间与输出尺寸，查看预估信息
+3. 开始转换，完成后在结果页查看或保存
+
+### B 站视频转 GIF（推荐流程）
+
+**演示**
+
+
+<img width="852" height="479" alt="export-1786116195355" src="https://github.com/user-attachments/assets/eaedc1e2-e0ad-45be-9b80-3cc5ac4858bc" />
+
+
+1. **安装并启动 Giflow**  
+   解压 Release，运行 `giflow.exe`，并至少完整启动一次。
+
+2. **（推荐）扫码登录 B 站**  
+   打开 Giflow **设置**，扫码登录。未登录时下载画质最高约 480P。
+
+3. **安装用户脚本**  
+   用 Tampermonkey 等导入 `giflow-bilibili.user.js`（见上方「安装」）。
+
+4. **在 B 站标定片段**  
+   打开支持的投稿播放页，**按住 G** 标定入点（播放器会出现边框提示），**松开 G** 标定出点。  
+   出点须大于入点，否则只会提示，不会弹出确认框。
+
+5. **发送任务到 Giflow**  
+   松开后弹出对话框，确认起止时间与画质，点击发送。浏览器会通过 `giflow://` 唤起桌面端。
+
+6. **下载并转换**  
+   Giflow 下载视频完成后，会自动进入转换页；按需调整后导出 GIF。
+
+7. **重复导出**  
+   已下载视频默认保留约 3 天，可在此期间多次导出不同片段，无需重新下载。
+
+### 仅在应用内下载 B 站视频
+
+1. 打开 **下载** 页
+2. 粘贴 BV 号或 `bilibili.com/video` 链接
+3. 选择画质后开始下载（支持暂停 / 继续 / 取消）
+4. 下载完成后可进入转换流程
+
+缓存默认位于应用数据目录下的 `bili-cache`，可在设置中更改位置并选择迁移 / 保留 / 放弃。
+
+### 托盘与开机自启
+
+- 关闭窗口时可选择最小化到托盘（隐藏窗口，WebView 保持加载，再次打开更快）
+- 设置中可开启「开机自启动」，开机后以托盘形式后台运行
+- 可选毛玻璃效果（Mica / 亚克力），重启后生效
+
+## 从源码开发
+
+### 环境准备
+
+- [Node.js](https://nodejs.org/)（建议 LTS）
+- [pnpm](https://pnpm.io/)
+- [Rust](https://www.rust-lang.org/) 工具链
+- Tauri CLI（通过项目依赖 `@tauri-apps/cli` 使用即可）
+
+### 克隆与安装
 
 ```bash
+git clone https://github.com/rainpenber/giflow.git
+cd giflow
 pnpm install
-pnpm build
-pnpm tauri build
 ```
 
-开发调试桌面窗口请用：
+### 开发运行
 
 ```bash
+# 启动桌面端开发窗口（Vite + Tauri）
 pnpm run dev
-# 等价于 pnpm tauri dev（会启动 Vite + 原生窗口）
-# 仅前端：pnpm run dev:web
+
+# 仅前端（浏览器预览，无原生能力）
+pnpm run dev:web
 ```
 
-If you want a green build (no installer bundle):
-如需绿色免安装版本（不打包安装器）：
+### 构建
 
 ```bash
+# 前端构建
+pnpm build
+
+# Tauri 正式打包
+pnpm build:tauri
+
+# 绿色免安装版（不生成安装器，产物在 dist-green/）
 pnpm build:green
 ```
 
-Output is assembled into `dist-green/`:
-产物在 `dist-green/`：
+绿色版典型内容：
 
 ```
 giflow.exe
@@ -88,43 +157,40 @@ lib/ffmpeg.exe, ffprobe.exe, gifski.exe
 giflow-debug.bat
 ```
 
-Giflow is a single resident process: it registers `giflow://` and shows a tray icon on first run. Closing the window (with "minimize to tray") just hides it — the WebView stays loaded, so reopening from the tray menu is near-instant. Enable "Launch at login" in Settings to start hidden in the tray on boot; the optional glass effect (Mica/Acrylic) toggle trades a bit of memory for a translucent look and takes effect after restart.
-Giflow 是单一常驻进程：首次运行会注册 `giflow://` 并显示托盘图标。关闭窗口（"最小化到托盘"）只是隐藏，WebView 不会销毁，因此从托盘菜单再次打开几乎瞬时。设置中的「开机自启动」会在开机时以隐藏状态启动到托盘；可选的毛玻璃效果（Mica/亚克力）以内存换取半透明观感，重启后生效。
+### 用户脚本开发
 
-
-## License & Credits / 许可与致谢
-This project is heavy AI coded under human supervising and debugging.
-该项目在人工设计，监督和调试下，使用了AI辅助编程完成。
-
-I am a beginner tauri developer and learned from many projects. Great shoutout to these wonderful projects.
-作者是tauri初学者，参考学习了多个项目。在此深深致谢。
-- [vid2gif-ffmpeg-gifski](https://github.com/qwe321qwe321qwe321/vid2gif-ffmpeg-gifski)
-- [gifski](https://github.com/sindresorhus/Gifski)
-- [Bilitools](https://github.com/btjawa/BiliTools)
-- [Screen to gif](https://github.com/NickeManarin/ScreenToGif)
-
-Because the UI style is inspired by BiliTools, the project is open-sourced under GPLv3.
-由于使用了 BiliTools 的样式风格，本项目遵守Bilitools的协议，采用 GPLv3 开源。
-
-gifski and ffmpeg are bundled in a license-compliant way (ffmpeg uses the LGPL build).
-gifski 与 ffmpeg 以符合协议的方式打包（ffmpeg 使用 LGPL 版本）。
-
-## Add translation / 贡献翻译
-please create a new file based on
-
-```txt
-src\i18n\en.json
+```bash
+cd userscripts/giflow-bilibili
+pnpm install
+pnpm build    # 产物：dist/giflow-bilibili.user.js
+pnpm test
+pnpm dev      # 开发模式
 ```
-eg. src\i18n\jp.json
 
-and start a new pull request. I will modify them into the project.
+## 贡献翻译
 
-## Feedback / 反馈
-This project is below alpha test, 
-项目处在Alpha测试阶段，
-If you have ideas or bugs, please open an Issue.
-如果有意见或 bug 反馈，欢迎提 Issue。
+以 `src/i18n/en.json` 为模板新增语言文件（例如 `src/i18n/jp.json`），再提交 Pull Request。
 
-## TODO / 开发计划
-- [ ] Design a logo and brand design | 为项目设计一个LOGO和调整整体配色
-- [ ] Crop feature | 画面裁切
+## 反馈
+
+项目处于 Alpha 测试阶段。有想法或 Bug，请到 [Issues](https://github.com/rainpenber/giflow/issues) 反馈。
+
+## 许可证与致谢
+
+本项目在人工设计、监督与调试下，使用 AI 辅助编程完成。作者是 Tauri 初学者，参考学习了多个优秀项目，在此致谢：
+
+- [vid2gif-ffmpeg-gifski](https://github.com/qwe321qwe321qwe321/vid2gif-ffmpeg-gifski)
+- [Gifski](https://github.com/sindresorhus/Gifski)
+- [BiliTools](https://github.com/btjawa/BiliTools)
+- [ScreenToGif](https://github.com/NickeManarin/ScreenToGif)
+- [Handy](https://github.com/cjpais/Handy)
+
+界面风格参考了 BiliTools，因此本项目采用 [GPLv3](./LICENSE) 开源。
+
+gifski 与 ffmpeg 以符合协议的方式打包（ffmpeg 使用 LGPL 构建）。
+
+## 开发计划
+
+- [ ] 为 Windows 11 以下系统打包内置 WebView 版本
+- [ ] 设计 Logo 与整体配色
+- [ ] 画面裁切功能
