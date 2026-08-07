@@ -1,6 +1,7 @@
 # Node / Vite / Tauri
 node_modules
 dist
+dist-green
 dist-ssr
 *.local
 logs/
@@ -16,6 +17,8 @@ pnpm-debug.log*
 *.njsproj
 *.sln
 *.sw?
+.env*
+*.rs.bk
 
 # AI related
 /ref

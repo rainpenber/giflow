@@ -41,7 +41,10 @@ function outputPathFor(
 ): string {
   const ext = format === "webp" ? ".webp" : ".gif";
   const base = sourcePath.replace(/\.[^.]+$/, "") + ext;
-  if (params.outputMode === "customDir" && params.customOutputDir) {
+  if (
+    (params.outputMode === "customDir" || params.outputMode === "downloadsDir") &&
+    params.customOutputDir
+  ) {
     const dir = params.customOutputDir.replace(/[/\\]+$/, "");
     return `${dir}/${base.split(/[/\\]/).pop() ?? `output${ext}`}`;
   }

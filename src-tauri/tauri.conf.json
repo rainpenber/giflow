@@ -1,29 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Giflow",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.giflow.gui",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm run dev:web",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "title": "Giflow",
-        "label": "main",
-        "width": 1066,
-        "height": 740,
-        "minWidth": 1066,
-        "minHeight": 740,
-        "decorations": false,
-        "transparent": true
-      }
-    ],
+    "windows": [],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:; media-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:;",
+      "csp": "default-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob: https://*.hdslb.com http://*.hdslb.com; media-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:;",
       "assetProtocol": {
         "enable": true,
         "scope": ["**"]
@@ -45,6 +34,13 @@
       "../ref/lib/ffprobe.exe": "lib/ffprobe.exe",
       "../ref/lib/gifski.exe": "lib/gifski.exe",
       "giflow-debug.bat": "giflow-debug.bat"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["giflow"]
+      }
     }
   }
 }

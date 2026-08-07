@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -6,10 +6,16 @@ import { useCurrentPageStore, useAppSettingsStore, useTasksStore, resolveLanguag
 import type { ConversionTask } from "./stores";
 import TitleBar from "./components/TitleBar";
 import Sidebar from "./components/Sidebar";
-import ConvertPage from "./pages/ConvertPage";
-import QueuePage from "./pages/QueuePage";
-import SettingsPage from "./pages/SettingsPage";
+import DeepLinkBridge from "./components/DeepLinkBridge";
+import CloseConfirmModal from "./components/CloseConfirmModal";
+import { useCloseFlow } from "./hooks/useCloseFlow";
 import "./App.css";
+
+// 首屏只需当前 page 对应的一个页面组件，懒加载可减少冷启动时的 JS 解析/执行时间
+const ConvertPage = lazy(() => import("./pages/ConvertPage"));
+const DownloadPage = lazy(() => import("./pages/DownloadPage"));
+const QueuePage = lazy(() => import("./pages/QueuePage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 /** 借鉴自 BiliTools：主页面切换动画（slide 上滑 + 淡入，out-in） */
 const pageTransition = {
@@ -33,6 +39,12 @@ function App() {
   const { settings, loaded, loadSettings } = useAppSettingsStore();
   const loadTasks = useTasksStore((s) => s.loadTasks);
   const { i18n } = useTranslation();
+  const { askOpen, onConfirm, onCancelAsk } = useCloseFlow();
+
+  /** React 挂载完成后移除 index.html 里的静态占位层（见 index.html #app-splash 注释） */
+  useEffect(() => {
+    document.getElementById("app-splash")?.remove();
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -101,39 +113,52 @@ function App() {
 
   return (
     <div className="app-layout flex h-screen w-screen flex-col overflow-hidden rounded-2xl">
+      <DeepLinkBridge />
+      <CloseConfirmModal open={askOpen} onConfirm={onConfirm} onCancel={onCancelAsk} />
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main className="app-main">
-          <AnimatePresence mode="wait">
-            {page === "convert" && (
-              <motion.div
-                key="convert"
-                className="flex min-h-0 h-full flex-1 flex-col"
-                {...pageTransition}
-              >
-                <ConvertPage />
-              </motion.div>
-            )}
-            {page === "queue" && (
-              <motion.div
-                key="queue"
-                className="flex min-h-0 h-full flex-1 flex-col"
-                {...pageTransition}
-              >
-                <QueuePage />
-              </motion.div>
-            )}
-            {page === "settings" && (
-              <motion.div
-                key="settings"
-                className="flex min-h-0 h-full flex-1 flex-col"
-                {...pageTransition}
-              >
-                <SettingsPage />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <Suspense fallback={null}>
+            <AnimatePresence mode="wait">
+              {page === "convert" && (
+                <motion.div
+                  key="convert"
+                  className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+                  {...pageTransition}
+                >
+                  <ConvertPage />
+                </motion.div>
+              )}
+              {page === "download" && (
+                <motion.div
+                  key="download"
+                  className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+                  {...pageTransition}
+                >
+                  <DownloadPage />
+                </motion.div>
+              )}
+              {page === "queue" && (
+                <motion.div
+                  key="queue"
+                  className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+                  {...pageTransition}
+                >
+                  <QueuePage />
+                </motion.div>
+              )}
+              {page === "settings" && (
+                <motion.div
+                  key="settings"
+                  className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
+                  {...pageTransition}
+                >
+                  <SettingsPage />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </Suspense>
         </main>
       </div>
     </div>

@@ -212,7 +212,10 @@ html.light .app-layout {
 .app-main {
   flex: 1;
   min-width: 0;
-  overflow: auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   border-radius: 0 0.75rem 0.75rem 0;
   background-color: var(--block-color);
 }

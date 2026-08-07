@@ -95,7 +95,7 @@ export default function QueuePage() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden p-4" style={{ maxHeight: "550px" }}>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden p-4" style={{ maxHeight: "680px" }}>
       <h2 className="mb-4 text-lg font-semibold" style={{ color: "var(--content-color)" }}>{t("queue.title")}</h2>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {TABS.map(({ key, label }) => (

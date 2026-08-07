@@ -1,3 +1,7 @@
+# 油猴脚本独立安装，勿并入主应用 workspace（避免与根目录 Vite/Tauri 依赖互相干扰）
+packages:
+  - "."
+
 # pnpm v11：显式允许依赖构建脚本（Vite 需要 esbuild 原生二进制）
 allowBuilds:
   esbuild: true

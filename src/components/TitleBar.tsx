@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faWindowMinimize, faWindowRestore, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { faSquare } from "@fortawesome/free-regular-svg-icons";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { triggerWindowClose } from "../hooks/useCloseFlow";
 
 const TITLE_BAR_HEIGHT = 30;
 
@@ -56,7 +57,9 @@ export default function TitleBar() {
           type="button"
           className="titlebar-btn titlebar-btn-close inline-flex h-[29px] w-[45px] cursor-pointer items-center justify-center text-xs transition-colors hover:bg-[#c42b1c]"
           style={{ color: "var(--content-color)" }}
-          onClick={() => appWindow.close()}
+          onClick={() => {
+            void triggerWindowClose();
+          }}
           aria-label={t("window.close")}
         >
           <FontAwesomeIcon icon={faXmark} style={{ fontSize: "0.75rem" }} />
