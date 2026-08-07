@@ -1,7 +1,9 @@
-/** 应用设置 (持久化 language, theme, debug, defaultOutputFormat, ffmpegPath?, gifskiPath?) — 与后端 AppSettings 端口对齐 */
+/** 应用设置 (持久化 language, theme, debug, defaultOutputFormat, closeBehavior, …) — 与后端 AppSettings 端口对齐 */
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import type { OutputFormat } from "../types";
+
+export type CloseBehavior = "ask" | "minimize" | "quit";
 
 export interface AppSettings {
   language: "system" | "zh" | "en";
@@ -15,6 +17,9 @@ export interface AppSettings {
   biliAutoCleanupDays: number;
   biliCacheLocationMode: "appData" | "besideExe" | "custom";
   biliCacheCustomPath?: string | null;
+  closeBehavior: CloseBehavior;
+  /** Windows 11 Mica / Windows 10 Acrylic 毛玻璃；默认关闭以降低常驻内存/合成开销 */
+  windowEffectEnabled: boolean;
 }
 
 /** 后端返回的 JSON 字段为 camelCase；debugMode = cli_debug || debug */
@@ -31,6 +36,8 @@ export interface AppSettingsPayload {
   biliAutoCleanupDays?: number;
   biliCacheLocationMode?: string;
   biliCacheCustomPath?: string | null;
+  closeBehavior?: string;
+  windowEffectEnabled?: boolean;
 }
 
 export const defaultAppSettings: AppSettings = {
@@ -43,6 +50,8 @@ export const defaultAppSettings: AppSettings = {
   biliAutoCleanupDays: 7,
   biliCacheLocationMode: "appData",
   biliCacheCustomPath: null,
+  closeBehavior: "ask",
+  windowEffectEnabled: false,
 };
 
 function normalizeOutputFormat(v: string | undefined): OutputFormat {
@@ -73,6 +82,11 @@ function normalizeCleanupDays(v: number | undefined): number {
   return 7;
 }
 
+function normalizeCloseBehavior(v: string | undefined): CloseBehavior {
+  if (v === "ask" || v === "minimize" || v === "quit") return v;
+  return "ask";
+}
+
 function payloadToSettings(p: AppSettingsPayload | null): AppSettings {
   if (!p) return defaultAppSettings;
   return {
@@ -87,6 +101,8 @@ function payloadToSettings(p: AppSettingsPayload | null): AppSettings {
     biliAutoCleanupDays: normalizeCleanupDays(p.biliAutoCleanupDays),
     biliCacheLocationMode: normalizeCacheLocationMode(p.biliCacheLocationMode),
     biliCacheCustomPath: p.biliCacheCustomPath ?? null,
+    closeBehavior: normalizeCloseBehavior(p.closeBehavior),
+    windowEffectEnabled: p.windowEffectEnabled ?? false,
   };
 }
 
@@ -160,6 +176,10 @@ export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
     }
     if (patch.biliCacheCustomPath !== undefined) {
       args.biliCacheCustomPath = patch.biliCacheCustomPath ?? null;
+    }
+    if (patch.closeBehavior !== undefined) args.closeBehavior = patch.closeBehavior;
+    if (patch.windowEffectEnabled !== undefined) {
+      args.windowEffectEnabled = patch.windowEffectEnabled;
     }
     try {
       await invoke("set_app_settings", { payload: args });

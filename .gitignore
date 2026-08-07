@@ -1,6 +1,7 @@
 # Node / Vite / Tauri
 node_modules
 dist
+dist-green
 dist-ssr
 *.local
 logs/

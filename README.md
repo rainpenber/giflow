@@ -22,7 +22,7 @@ Inspired by Mac gif tool [gifski](https://github.com/sindresorhus/Gifski)
 - **Bilibili UGC download** (QR login, quality pick, pause/resume/cancel, local cache) | **B 站投稿下载**（扫码登录、选画质、暂停/继续/取消、本地缓存）
 - Configurable cache root (AppData / beside exe `bilicache` / custom) + optional auto-cleanup | 可配置缓存目录与按天自动清理
 - Deep link `giflow://import` + Tampermonkey userscript (hold **G**) | 深链导入 + 油猴按住 **G** 标定片段
-- No system tray; closing the window quits | **无托盘**；关窗即退出
+- Resident tray (single process, WebView stays alive): protocol + autostart; close asks / minimize (hide to tray) / quit | **常驻托盘**（单进程，WebView 不销毁）：协议与开机自启；关窗可询问 / 最小化(隐藏到托盘) / 退出
 
 # Usage / 使用
 
@@ -78,6 +78,18 @@ If you want a green build (no installer bundle):
 ```bash
 pnpm build:green
 ```
+
+Output is assembled into `dist-green/`:
+产物在 `dist-green/`：
+
+```
+giflow.exe
+lib/ffmpeg.exe, ffprobe.exe, gifski.exe
+giflow-debug.bat
+```
+
+Giflow is a single resident process: it registers `giflow://` and shows a tray icon on first run. Closing the window (with "minimize to tray") just hides it — the WebView stays loaded, so reopening from the tray menu is near-instant. Enable "Launch at login" in Settings to start hidden in the tray on boot; the optional glass effect (Mica/Acrylic) toggle trades a bit of memory for a translucent look and takes effect after restart.
+Giflow 是单一常驻进程：首次运行会注册 `giflow://` 并显示托盘图标。关闭窗口（"最小化到托盘"）只是隐藏，WebView 不会销毁，因此从托盘菜单再次打开几乎瞬时。设置中的「开机自启动」会在开机时以隐藏状态启动到托盘；可选的毛玻璃效果（Mica/亚克力）以内存换取半透明观感，重启后生效。
 
 
 ## License & Credits / 许可与致谢

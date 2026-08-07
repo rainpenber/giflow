@@ -157,7 +157,22 @@
     "openLogsFolder": "打开日志文件夹",
     "ffmpegPath": "ffmpeg 路径",
     "gifskiPath": "gifski 路径",
-    "pathOptional": "填入所在目录绝对路径。留空默认使用工具自带"
+    "pathOptional": "填入所在目录绝对路径。留空默认使用工具自带",
+    "closeBehavior": "关闭窗口时",
+    "closeBehaviorAsk": "每次询问",
+    "closeBehaviorMinimize": "最小化到托盘",
+    "closeBehaviorQuit": "退出程序",
+    "autostart": "开机自启动",
+    "windowEffectEnabled": "毛玻璃效果（Mica/亚克力，占用略高，重启后生效）"
+  },
+  "closeConfirm": {
+    "title": "关闭窗口",
+    "body": "选择关闭窗口时的行为。最小化到托盘会退出主界面，助手继续在托盘运行。",
+    "minimize": "最小化到托盘",
+    "quit": "退出程序",
+    "remember": "记住我的选择",
+    "cancel": "取消",
+    "confirm": "确定"
   },
   "download": {
     "placeholder": "粘贴 BV 号或 bilibili.com/video 投稿链接，解析后选择分 P 与画质。",

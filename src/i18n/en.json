@@ -157,7 +157,22 @@
     "openLogsFolder": "Open logs folder",
     "ffmpegPath": "ffmpeg path",
     "gifskiPath": "gifski path",
-    "pathOptional": "Absolute path to directory. Leave empty to use bundled tool."
+    "pathOptional": "Absolute path to directory. Leave empty to use bundled tool.",
+    "closeBehavior": "On window close",
+    "closeBehaviorAsk": "Ask every time",
+    "closeBehaviorMinimize": "Minimize to tray",
+    "closeBehaviorQuit": "Quit application",
+    "autostart": "Launch at login",
+    "windowEffectEnabled": "Glass effect (Mica/Acrylic, higher memory use, applies after restart)"
+  },
+  "closeConfirm": {
+    "title": "Close window",
+    "body": "Choose what happens when you close the window. Minimize to tray exits the main UI while the helper stays in the tray.",
+    "minimize": "Minimize to tray",
+    "quit": "Quit application",
+    "remember": "Remember my choice",
+    "cancel": "Cancel",
+    "confirm": "OK"
   },
   "download": {
     "placeholder": "Paste a BV id or bilibili.com/video URL, then pick part and quality.",

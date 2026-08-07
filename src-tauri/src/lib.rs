@@ -1,6 +1,7 @@
 //! Tauri commands (Phase 2 + Phase 3 + Phase 4). See specs/001-giflow/contracts/tauri-commands-events.md
 
 mod bili;
+mod tray;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -172,6 +173,12 @@ pub struct AppSettings {
     #[serde(default = "default_bili_cache_location_mode")]
     pub bili_cache_location_mode: String,
     pub bili_cache_custom_path: Option<String>,
+    /// "ask" | "minimize" | "quit"
+    #[serde(default = "default_close_behavior")]
+    pub close_behavior: String,
+    /// Windows 11 Mica / Windows 10 Acrylic 毛玻璃效果；默认关闭以降低常驻内存/合成开销
+    #[serde(default)]
+    pub window_effect_enabled: bool,
 }
 
 fn default_bili_auto_cleanup_days() -> u32 {
@@ -180,12 +187,22 @@ fn default_bili_auto_cleanup_days() -> u32 {
 fn default_bili_cache_location_mode() -> String {
     "appData".to_string()
 }
+fn default_close_behavior() -> String {
+    "ask".to_string()
+}
 
 fn default_language() -> String { "system".to_string() }
 fn default_theme() -> String { "system".to_string() }
 fn default_confetti_on_complete() -> bool { true }
 fn default_output_format() -> String { "gif".to_string() }
 fn default_loop_true() -> bool { true }
+
+fn normalize_close_behavior(s: &str) -> String {
+    match s {
+        "minimize" | "quit" | "ask" => s.to_string(),
+        _ => default_close_behavior(),
+    }
+}
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -201,6 +218,8 @@ impl Default for AppSettings {
             bili_auto_cleanup_days: default_bili_auto_cleanup_days(),
             bili_cache_location_mode: default_bili_cache_location_mode(),
             bili_cache_custom_path: None,
+            close_behavior: default_close_behavior(),
+            window_effect_enabled: false,
         }
     }
 }
@@ -220,6 +239,8 @@ pub struct SetAppSettingsPayload {
     pub bili_auto_cleanup_days: Option<u32>,
     pub bili_cache_location_mode: Option<String>,
     pub bili_cache_custom_path: Option<String>,
+    pub close_behavior: Option<String>,
+    pub window_effect_enabled: Option<bool>,
 }
 
 // ---------- start_conversion payload ----------
@@ -1128,6 +1149,10 @@ struct ApplyWindowEffectResult {
 
 #[tauri::command]
 fn apply_window_effect(app: AppHandle) -> Result<ApplyWindowEffectResult, String> {
+    if !read_app_settings(&app).window_effect_enabled {
+        tracing::info!("apply_window_effect: disabled by settings, skipping");
+        return Ok(ApplyWindowEffectResult { transparent: false });
+    }
     #[cfg(target_os = "windows")]
     {
         let window = app
@@ -1274,6 +1299,8 @@ struct GetAppSettingsResult {
     bili_auto_cleanup_days: u32,
     bili_cache_location_mode: String,
     bili_cache_custom_path: Option<String>,
+    close_behavior: String,
+    window_effect_enabled: bool,
 }
 
 #[tauri::command]
@@ -1300,6 +1327,8 @@ fn get_app_settings(app: AppHandle, cli_debug: State<CliDebugState>) -> Result<G
         bili_auto_cleanup_days: s.bili_auto_cleanup_days,
         bili_cache_location_mode: s.bili_cache_location_mode,
         bili_cache_custom_path: s.bili_cache_custom_path,
+        close_behavior: normalize_close_behavior(&s.close_behavior),
+        window_effect_enabled: s.window_effect_enabled,
     })
 }
 
@@ -1344,6 +1373,13 @@ fn set_app_settings(app: AppHandle, payload: SetAppSettingsPayload) -> Result<Ok
             Some(s) => Some(s),
             None => current.bili_cache_custom_path,
         },
+        close_behavior: payload
+            .close_behavior
+            .map(|s| normalize_close_behavior(&s))
+            .unwrap_or_else(|| normalize_close_behavior(&current.close_behavior)),
+        window_effect_enabled: payload
+            .window_effect_enabled
+            .unwrap_or(current.window_effect_enabled),
     };
     tracing::info!(
         path = %path.display(),
@@ -1416,6 +1452,47 @@ fn open_logs_dir() -> Result<(), String> {
     Ok(())
 }
 
+/// Show + focus the main window. Used by tray click/menu, single-instance
+/// forwarding, deep-link activation and `--show`.
+pub fn show_main_window_impl(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        let _ = w.emit("window-visibility", serde_json::json!({ "visible": true }));
+    }
+}
+
+/// Hide the main window without destroying the WebView (tray stays resident).
+pub fn hide_main_window_impl(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+        let _ = w.emit("window-visibility", serde_json::json!({ "visible": false }));
+    }
+}
+
+/// "Minimize to tray": hide the window, keep the process (and tray) alive.
+#[tauri::command]
+fn hide_main_window(app: AppHandle) -> Result<OkResult, String> {
+    tracing::info!("hide_main_window: hiding main window, tray stays resident");
+    hide_main_window_impl(&app);
+    Ok(OkResult { ok: true })
+}
+
+#[tauri::command]
+fn show_main_window(app: AppHandle) -> Result<OkResult, String> {
+    show_main_window_impl(&app);
+    Ok(OkResult { ok: true })
+}
+
+/// Full quit: exit the process (tray is removed automatically on exit).
+#[tauri::command]
+fn quit_app_fully(app: AppHandle) -> Result<OkResult, String> {
+    tracing::info!("quit_app_fully: exiting process");
+    app.exit(0);
+    Ok(OkResult { ok: true })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(cli_debug: bool) {
     let _guard = init_tracing(cli_debug);
@@ -1424,19 +1501,66 @@ pub fn run(cli_debug: bool) {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             // deep-link feature 已在回调前调用 handle_cli_arguments → on_open_url；
             // 此处勿再 spawn_handle，否则同一 giflow:// 会提交两次任务。
-            tracing::info!(?argv, "single-instance: second launch (focus only)");
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_focus();
-                let _ = w.unminimize();
+            tracing::info!(?argv, "single-instance: second launch");
+            if argv.iter().any(|a| a == "--quit") {
+                tracing::info!("single-instance: --quit → exit");
+                app.exit(0);
+                return;
             }
+            // --show / deep-link / bare second launch → WebView 常驻，直接显示，无需冷启动
+            show_main_window_impl(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args(["--start-hidden"])
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(CliDebugState { cli_debug })
         .manage(PauseState::default())
         .manage(RunningTasks::default())
         .setup(|app| {
+            let argv: Vec<String> = std::env::args().collect();
+            if argv.iter().any(|a| a == "--quit") {
+                tracing::info!("cold start with --quit → exit immediately");
+                app.handle().exit(0);
+                return Ok(());
+            }
+            let start_hidden = argv.iter().any(|a| a == "--start-hidden");
+
+            // 窗口改为代码创建（不再走 tauri.conf.json 静态声明），
+            // 以便按 --start-hidden 决定初始可见性，避免"先显示再隐藏"的闪烁；
+            // transparent 按设置里的毛玻璃开关决定，默认关闭以降低合成开销。
+            let window_effect_enabled = read_app_settings(&app.handle()).window_effect_enabled;
+            tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Giflow")
+            .inner_size(1066.0, 740.0)
+            .min_inner_size(1066.0, 740.0)
+            .decorations(false)
+            .transparent(window_effect_enabled)
+            .visible(!start_hidden)
+            .build()?;
+
+            // giflow:// 协议：注册表指向当前 exe（幂等，绿色便携版每次启动刷新）。
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(e) = app.deep_link().register_all() {
+                    tracing::warn!(error = %e, "deep-link register_all failed");
+                }
+            }
+
+            // 托盘：合并自原 giflow-helper，现在与主 WebView 同进程常驻。
+            if let Err(e) = tray::setup(&app.handle()) {
+                tracing::warn!(error = %e, "tray setup failed");
+            }
+
             bili::auth::spawn_startup_validate(app.handle().clone());
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -1450,14 +1574,6 @@ pub fn run(cli_debug: bool) {
                     Err(e) => tracing::warn!(error = %e, "bili auto cleanup failed"),
                 }
             });
-
-            #[cfg(any(windows, target_os = "linux"))]
-            {
-                use tauri_plugin_deep_link::DeepLinkExt;
-                if let Err(e) = app.deep_link().register_all() {
-                    tracing::warn!(error = %e, "deep-link register_all failed");
-                }
-            }
 
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -1478,40 +1594,51 @@ pub fn run(cli_debug: bool) {
                     }
                 }
                 if !handled {
-                    let argv: Vec<String> = std::env::args().collect();
                     for url in bili::scheme::extract_giflow_urls(&argv) {
                         bili::scheme::spawn_handle(app.handle().clone(), url);
                     }
                 }
             }
 
+            if argv.iter().any(|a| a == "--show") {
+                show_main_window_impl(app.handle());
+            }
+
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(drag_event) = event {
-                match drag_event {
-                    tauri::DragDropEvent::Enter { .. } => {
-                        tracing::debug!("window drag-drop: enter");
-                        let _ = window.emit("drag-over-window", true);
-                    }
-                    tauri::DragDropEvent::Leave => {
-                        tracing::debug!("window drag-drop: leave");
-                        let _ = window.emit("drag-over-window", false);
-                    }
-                    tauri::DragDropEvent::Drop { ref paths, .. } => {
-                        let _ = window.emit("drag-over-window", false);
-                        // 仅发送可转换为 UTF-8 的路径，避免前端 JSON 序列化失败
-                        let paths_str: Vec<String> = paths
-                            .iter()
-                            .filter_map(|p| p.to_str().map(String::from))
-                            .collect();
-                        tracing::info!(count = paths_str.len(), ?paths_str, "window drag-drop: drop");
-                        if !paths_str.is_empty() {
-                            let _ = window.emit("files-dropped", &paths_str);
-                        }
-                    }
-                    _ => {}
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    // Frontend decides ask / minimize / quit via close-requested.
+                    api.prevent_close();
+                    let _ = window.emit("close-requested", ());
                 }
+                WindowEvent::DragDrop(drag_event) => {
+                    match drag_event {
+                        tauri::DragDropEvent::Enter { .. } => {
+                            tracing::debug!("window drag-drop: enter");
+                            let _ = window.emit("drag-over-window", true);
+                        }
+                        tauri::DragDropEvent::Leave => {
+                            tracing::debug!("window drag-drop: leave");
+                            let _ = window.emit("drag-over-window", false);
+                        }
+                        tauri::DragDropEvent::Drop { ref paths, .. } => {
+                            let _ = window.emit("drag-over-window", false);
+                            // 仅发送可转换为 UTF-8 的路径，避免前端 JSON 序列化失败
+                            let paths_str: Vec<String> = paths
+                                .iter()
+                                .filter_map(|p| p.to_str().map(String::from))
+                                .collect();
+                            tracing::info!(count = paths_str.len(), ?paths_str, "window drag-drop: drop");
+                            if !paths_str.is_empty() {
+                                let _ = window.emit("files-dropped", &paths_str);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
             }
         })
         .plugin(tauri_plugin_os::init())
@@ -1536,6 +1663,9 @@ pub fn run(cli_debug: bool) {
             open_logs_dir,
             get_persisted_tasks,
             set_persisted_tasks,
+            hide_main_window,
+            show_main_window,
+            quit_app_fully,
             bili::commands::bili_auth_status,
             bili::commands::bili_auth_start_qr,
             bili::commands::bili_auth_poll_qr,

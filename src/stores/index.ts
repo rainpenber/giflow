@@ -14,5 +14,6 @@ export {
   useAppSettingsStore,
   type AppSettings,
   type AppSettingsPayload,
+  type CloseBehavior,
 } from "./appSettingsStore";
 export { useDownloadTasksStore } from "./downloadTasksStore";

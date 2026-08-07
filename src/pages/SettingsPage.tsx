@@ -1,8 +1,9 @@
-/** 设置页：调试、语言、主题、日志、可选 ffmpeg/gifski 路径 — 借鉴自 BiliTools 的设置页风格 */
-import { useEffect } from "react";
+/** 设置页：调试、语言、主题、关窗行为、开机自启、毛玻璃效果、日志、可选 ffmpeg/gifski 路径 */
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { resolveLanguage, useAppSettingsStore } from "../stores";
+import { isEnabled as isAutostartEnabled, enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
+import { resolveLanguage, useAppSettingsStore, type CloseBehavior } from "../stores";
 import Dropdown from "../components/Dropdown";
 import Toggle from "../components/Toggle";
 import BiliLoginPanel from "../components/BiliLoginPanel";
@@ -11,10 +12,15 @@ import CacheLocationSettings from "../components/CacheLocationSettings";
 export default function SettingsPage() {
   const { t, i18n } = useTranslation();
   const { settings, loaded, loadSettings, updateSettings } = useAppSettingsStore();
+  const [autostart, setAutostart] = useState(false);
 
   useEffect(() => {
     loadSettings();
   }, [loadSettings]);
+
+  useEffect(() => {
+    isAutostartEnabled().then(setAutostart).catch(() => setAutostart(false));
+  }, []);
 
   useEffect(() => {
     if (!loaded) return;
@@ -31,6 +37,12 @@ export default function SettingsPage() {
     { id: "light", label: t("settings.themeLight") },
     { id: "dark", label: t("settings.themeDark") },
     { id: "system", label: t("settings.themeSystem") },
+  ];
+
+  const closeBehaviorOptions = [
+    { id: "ask", label: t("settings.closeBehaviorAsk") },
+    { id: "minimize", label: t("settings.closeBehaviorMinimize") },
+    { id: "quit", label: t("settings.closeBehaviorQuit") },
   ];
 
   if (!loaded) {
@@ -86,6 +98,37 @@ export default function SettingsPage() {
             </span>
           </div>
 
+          <div className="flex items-center gap-3">
+            <div onClick={(e) => e.stopPropagation()}>
+              <Toggle
+                checked={autostart}
+                onChange={(v) => {
+                  setAutostart(v);
+                  (v ? enableAutostart() : disableAutostart())
+                    .then(() => isAutostartEnabled().then(setAutostart))
+                    .catch(() => setAutostart(!v));
+                }}
+                aria-label={t("settings.autostart")}
+              />
+            </div>
+            <span className="font-medium" style={{ color: "var(--content-color)" }}>
+              {t("settings.autostart")}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div onClick={(e) => e.stopPropagation()}>
+              <Toggle
+                checked={settings.windowEffectEnabled}
+                onChange={(v) => updateSettings({ windowEffectEnabled: v })}
+                aria-label={t("settings.windowEffectEnabled")}
+              />
+            </div>
+            <span className="font-medium" style={{ color: "var(--content-color)" }}>
+              {t("settings.windowEffectEnabled")}
+            </span>
+          </div>
+
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex flex-col gap-0.5">
               <span className="text-sm desc">{t("settings.language")}</span>
@@ -107,6 +150,15 @@ export default function SettingsPage() {
                 options={themeOptions}
                 onChange={(v) => updateSettings({ theme: v as "light" | "dark" | "system" })}
                 className="max-w-40"
+              />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="text-sm desc">{t("settings.closeBehavior")}</span>
+              <Dropdown
+                value={settings.closeBehavior}
+                options={closeBehaviorOptions}
+                onChange={(v) => updateSettings({ closeBehavior: v as CloseBehavior })}
+                className="max-w-48"
               />
             </div>
           </div>

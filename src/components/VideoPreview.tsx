@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { secondsToTimecode, timecodeToSeconds } from "../utils/timecode";
 import { logger } from "../lib/logger";
 
@@ -313,6 +314,19 @@ export default function VideoPreview({
       v.removeEventListener("play", onPlay);
     };
   }, [videoSrc]);
+
+  /** 窗口隐藏到托盘时暂停预览，避免解码器在后台常驻占用资源；重新显示时不自动恢复播放 */
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen<{ visible: boolean }>("window-visibility", (e) => {
+      if (!e.payload.visible) {
+        videoRef.current?.pause();
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, []);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {

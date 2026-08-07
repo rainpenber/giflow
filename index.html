@@ -4,10 +4,52 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri + React + Typescript</title>
+    <title>Giflow</title>
+    <style>
+      /*
+        纯 HTML/CSS 占位层：随 WebView 首次绘制立即出现，不依赖任何 JS 执行/解析，
+        避免冷启动（开机自启动或安装后首次运行）时出现几秒钟的空白页面。
+        React 挂载完成后由 App.tsx 移除 #app-splash。
+      */
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: #f9f9f9;
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body {
+          background: #202020;
+        }
+      }
+      #app-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+      }
+      #app-splash .spinner {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 3px solid rgba(0, 161, 214, 0.25);
+        border-top-color: rgb(0, 161, 214);
+        animation: app-splash-spin 0.8s linear infinite;
+      }
+      @keyframes app-splash-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
   </head>
 
   <body>
+    <div id="app-splash"><div class="spinner"></div></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
