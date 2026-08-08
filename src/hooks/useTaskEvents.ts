@@ -42,6 +42,8 @@ function tryOpenCompletionModal() {
   const { lastBatchTaskIds, tasks, openCompletionModal } = state;
   if (lastBatchTaskIds.length === 0) return;
   const batchTasks = tasks.filter((t) => lastBatchTaskIds.includes(t.id));
+  // 批次任务尚未全部入 store 时不要误判（[].every === true）
+  if (batchTasks.length === 0 || batchTasks.length !== lastBatchTaskIds.length) return;
   const allEnded = batchTasks.every(
     (t) => t.status === "completed" || t.status === "failed"
   );

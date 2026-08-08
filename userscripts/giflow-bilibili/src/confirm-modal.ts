@@ -4,6 +4,7 @@ import {
   QN_OPTIONS,
   loadSettings,
   parseQnChoice,
+  saveSettings,
   type QnChoice,
 } from "./settings";
 import { applyThemeTo } from "./ui";
@@ -71,6 +72,7 @@ export function openConfirmModal(
   mask.querySelector('[data-act="cancel"]')!.addEventListener("click", cleanup);
   mask.querySelector('[data-act="send"]')!.addEventListener("click", () => {
     const qn = parseQnChoice(select.value);
+    void saveSettings({ defaultQn: qn });
     cleanup();
     onSend(qn);
   });

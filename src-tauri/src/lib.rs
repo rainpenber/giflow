@@ -5,10 +5,10 @@ mod tray;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -164,6 +164,10 @@ pub struct AppSettings {
     pub confetti_on_complete: bool,
     #[serde(default = "default_output_format")]
     pub default_output_format: String,
+    /// "sourceDir" | "customDir" | "downloadsDir"
+    #[serde(default = "default_output_mode")]
+    pub default_output_mode: String,
+    pub default_custom_output_dir: Option<String>,
     pub ffmpeg_path: Option<String>,
     pub gifski_path: Option<String>,
     #[serde(default)]
@@ -195,12 +199,20 @@ fn default_language() -> String { "system".to_string() }
 fn default_theme() -> String { "system".to_string() }
 fn default_confetti_on_complete() -> bool { true }
 fn default_output_format() -> String { "gif".to_string() }
+fn default_output_mode() -> String { "sourceDir".to_string() }
 fn default_loop_true() -> bool { true }
 
 fn normalize_close_behavior(s: &str) -> String {
     match s {
         "minimize" | "quit" | "ask" => s.to_string(),
         _ => default_close_behavior(),
+    }
+}
+
+fn normalize_output_mode(s: &str) -> String {
+    match s {
+        "sourceDir" | "customDir" | "downloadsDir" => s.to_string(),
+        _ => default_output_mode(),
     }
 }
 
@@ -212,6 +224,8 @@ impl Default for AppSettings {
             debug: false,
             confetti_on_complete: default_confetti_on_complete(),
             default_output_format: default_output_format(),
+            default_output_mode: default_output_mode(),
+            default_custom_output_dir: None,
             ffmpeg_path: None,
             gifski_path: None,
             bili_auto_cleanup_enabled: false,
@@ -233,6 +247,8 @@ pub struct SetAppSettingsPayload {
     pub debug: Option<bool>,
     pub confetti_on_complete: Option<bool>,
     pub default_output_format: Option<String>,
+    pub default_output_mode: Option<String>,
+    pub default_custom_output_dir: Option<String>,
     pub ffmpeg_path: Option<String>,
     pub gifski_path: Option<String>,
     pub bili_auto_cleanup_enabled: Option<bool>,
@@ -266,6 +282,45 @@ struct TaskPayload {
     id: String,
     source_path: String,
     params: TaskParamsPayload,
+}
+
+/// 若目标路径已存在（或已被本批次占用），自动追加 `_1`、`_2`…，避免覆盖旧动图。
+fn unique_output_path(desired: &str, reserved: &mut HashSet<String>) -> String {
+    let path = PathBuf::from(desired);
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("output")
+        .to_string();
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|e| format!(".{}", e))
+        .unwrap_or_default();
+
+    let mut candidate = path;
+    let mut n = 0u32;
+    loop {
+        let s = candidate.to_string_lossy().into_owned();
+        if !candidate.exists() && !reserved.contains(&s) {
+            reserved.insert(s.clone());
+            return s;
+        }
+        n += 1;
+        if n > 9999 {
+            let ts = chrono::Local::now().format("%Y%m%d_%H%M%S_%3f");
+            let fallback = parent.join(format!("{}_{}{}", stem, ts, ext));
+            let s = fallback.to_string_lossy().into_owned();
+            reserved.insert(s.clone());
+            return s;
+        }
+        candidate = parent.join(format!("{}_{}{}", stem, n, ext));
+    }
 }
 
 // ---------- Pause state (Phase 4: pause/resume between ffmpeg and gifski) ----------
@@ -807,13 +862,15 @@ fn run_conversion(
     let out_path = params.output_path.clone();
     let is_webp = params.output_format.eq_ignore_ascii_case("webp");
     let duration_secs = (params.out_point_seconds - params.in_point_seconds).max(0.01);
+    // 偶数宽 + scale=W:-2，避免奇数尺度触发编码器失败
+    let scale_w = (params.width.max(2) / 2) * 2;
 
     tracing::info!(
         %task_id,
         %source_path,
         in_point = params.in_point_seconds,
         out_point = params.out_point_seconds,
-        width = params.width,
+        width = scale_w,
         fps = params.fps,
         quality = params.quality,
         output_format = %params.output_format,
@@ -829,8 +886,8 @@ fn run_conversion(
     if is_webp {
         emit_debug_log(&app, debug, &task_id, "start: ffmpeg libwebp_anim", "info");
         let vf = format!(
-            "fps={},scale={}:-1:flags=lanczos",
-            params.fps, params.width
+            "fps={},scale={}:-2:flags=lanczos",
+            params.fps, scale_w
         );
         let loop_arg = if params.loop_enabled { "0" } else { "1" };
         let quality = params.quality.min(100).to_string();
@@ -896,8 +953,8 @@ fn run_conversion(
     // 与 ref/giflow-ffmpeg-gifski/scripts/video_to_sequence.bat 一致：
     // fps -> scale -> split -> palettegen -> paletteuse
     let vf = format!(
-        "fps={},scale={}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
-        params.fps, params.width
+        "fps={},scale={}:-2:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+        params.fps, scale_w
     );
     tracing::debug!(%task_id, frames_dir = %frames_dir.display(), %vf, "run_conversion: ffmpeg args prepared");
     let extract_args = vec![
@@ -1075,11 +1132,22 @@ fn start_conversion(
         "start_conversion: resolved tool paths"
     );
 
+    let mut reserved_outputs = HashSet::new();
     for t in tasks {
         let app = app.clone();
         let task_id = t.id.clone();
         let source_path = t.source_path.clone();
-        let params = t.params;
+        let mut params = t.params;
+        let original_out = params.output_path.clone();
+        params.output_path = unique_output_path(&params.output_path, &mut reserved_outputs);
+        if params.output_path != original_out {
+            tracing::info!(
+                %task_id,
+                from = %original_out,
+                to = %params.output_path,
+                "start_conversion: output path adjusted to avoid overwrite"
+            );
+        }
         let pause_arc = Arc::clone(&pause_arc);
         let running_arc = Arc::clone(&running_arc);
         let ffmpeg_path = ffmpeg_path.clone();
@@ -1293,6 +1361,8 @@ struct GetAppSettingsResult {
     debug_mode: bool,
     confetti_on_complete: bool,
     default_output_format: String,
+    default_output_mode: String,
+    default_custom_output_dir: Option<String>,
     ffmpeg_path: Option<String>,
     gifski_path: Option<String>,
     bili_auto_cleanup_enabled: bool,
@@ -1321,6 +1391,8 @@ fn get_app_settings(app: AppHandle, cli_debug: State<CliDebugState>) -> Result<G
         debug_mode: cli_debug.cli_debug || s.debug,
         confetti_on_complete: s.confetti_on_complete,
         default_output_format: s.default_output_format,
+        default_output_mode: normalize_output_mode(&s.default_output_mode),
+        default_custom_output_dir: s.default_custom_output_dir,
         ffmpeg_path: s.ffmpeg_path,
         gifski_path: s.gifski_path,
         bili_auto_cleanup_enabled: s.bili_auto_cleanup_enabled,
@@ -1350,6 +1422,15 @@ fn set_app_settings(app: AppHandle, payload: SetAppSettingsPayload) -> Result<Ok
         default_output_format: payload
             .default_output_format
             .unwrap_or(current.default_output_format),
+        default_output_mode: payload
+            .default_output_mode
+            .map(|s| normalize_output_mode(&s))
+            .unwrap_or_else(|| normalize_output_mode(&current.default_output_mode)),
+        default_custom_output_dir: match payload.default_custom_output_dir {
+            Some(s) if s.is_empty() => None,
+            Some(s) => Some(s),
+            None => current.default_custom_output_dir,
+        },
         ffmpeg_path: payload.ffmpeg_path.or(current.ffmpeg_path),
         gifski_path: payload.gifski_path.or(current.gifski_path),
         bili_auto_cleanup_enabled: payload
@@ -1690,4 +1771,39 @@ pub fn run(cli_debug: bool) {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod unique_output_path_tests {
+    use super::unique_output_path;
+    use std::collections::HashSet;
+    use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn keeps_path_when_available() {
+        let dir = std::env::temp_dir().join(format!("giflow_unique_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let desired = dir.join("clip.gif");
+        let mut reserved = HashSet::new();
+        let out = unique_output_path(desired.to_str().unwrap(), &mut reserved);
+        assert_eq!(PathBuf::from(&out), desired);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn appends_numeric_suffix_when_exists() {
+        let dir = std::env::temp_dir().join(format!("giflow_unique_exist_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let desired = dir.join("clip.gif");
+        fs::write(&desired, b"old").unwrap();
+        let mut reserved = HashSet::new();
+        let out = unique_output_path(desired.to_str().unwrap(), &mut reserved);
+        assert_eq!(PathBuf::from(&out), dir.join("clip_1.gif"));
+        let out2 = unique_output_path(desired.to_str().unwrap(), &mut reserved);
+        assert_eq!(PathBuf::from(&out2), dir.join("clip_2.gif"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

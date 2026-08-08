@@ -2,8 +2,11 @@
 import type { SizeIntentFields } from "../types";
 import { HEIGHT_PRESET_TO_PX, WIDTH_PRESET_TO_PX } from "../constants/sizePresets";
 
+/** Clamp to [2, 4096] and force even (down) — odd dims break some encoders. */
 function clampPx(n: number): number {
-  return Math.max(1, Math.min(4096, Math.round(n)));
+  const rounded = Math.max(1, Math.min(4096, Math.round(n)));
+  const even = rounded - (rounded % 2);
+  return Math.max(2, even);
 }
 
 /**

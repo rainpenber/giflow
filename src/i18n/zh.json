@@ -163,7 +163,9 @@
     "closeBehaviorMinimize": "最小化到托盘",
     "closeBehaviorQuit": "退出程序",
     "autostart": "开机自启动",
-    "windowEffectEnabled": "毛玻璃效果（Mica/亚克力，占用略高，重启后生效）"
+    "windowEffectEnabled": "毛玻璃效果",
+    "windowEffectEnabledHint": "Mica/亚克力，占用略高，重启后生效",
+    "defaultOutputLocation": "默认导出位置"
   },
   "closeConfirm": {
     "title": "关闭窗口",
@@ -208,6 +210,7 @@
     "statusCancelled": "已取消",
     "statusCleared": "缓存已清理",
     "confirmRedownload": "确认重下",
+    "redownloadQuality": "重下画质",
     "remove": "删除记录"
   },
   "bili": {

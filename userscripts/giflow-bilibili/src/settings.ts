@@ -73,15 +73,22 @@ export function loadSettings(): ScriptSettings {
       : DEFAULT_SETTINGS.theme;
   const ver = typeof raw.settingsVersion === "number" ? raw.settingsVersion : 1;
   // v2：默认画质改为「自动」，避免旧版写死 qn=80 导致无权档失败
-  const defaultQn =
-    ver < 2 ? "auto" : parseQnChoice(raw.defaultQn ?? DEFAULT_SETTINGS.defaultQn);
-  return {
+  const needsMigrate = ver < 2;
+  const defaultQn = needsMigrate
+    ? "auto"
+    : parseQnChoice(raw.defaultQn ?? DEFAULT_SETTINGS.defaultQn);
+  const settings: ScriptSettings = {
     ...DEFAULT_SETTINGS,
     ...raw,
     theme,
     hotkey: { ...DEFAULT_SETTINGS.hotkey, ...(raw.hotkey ?? {}) },
     defaultQn,
   };
+  // 迁移后立刻持久化，避免每次 load 都强制回 auto
+  if (needsMigrate) {
+    void storageSet(KEY, { ...settings, settingsVersion: SETTINGS_VERSION });
+  }
+  return settings;
 }
 
 export async function saveSettings(patch: Partial<ScriptSettings>): Promise<ScriptSettings> {

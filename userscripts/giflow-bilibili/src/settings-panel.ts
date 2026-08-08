@@ -170,27 +170,46 @@ function renderHistory(mask: HTMLElement, bvid: string, page: number): void {
     box.innerHTML = `<p class="desc">暂无历史任务</p>`;
     return;
   }
+  const qnOptionsHtml = QN_OPTIONS.map(
+    (o) =>
+      `<option value="${o.value === "auto" ? "auto" : o.value}">${o.label}</option>`,
+  ).join("");
   box.innerHTML = items
-    .map(
-      (it) => `
+    .map((it) => {
+      const qn = parseQnChoice(it.qn);
+      const qnVal = qn === "auto" ? "auto" : String(qn);
+      return `
       <div class="giflow-history-item" data-id="${it.id}">
         <div>${it.inPointSeconds.toFixed(2)}s → ${it.outPointSeconds.toFixed(2)}s · ${qnChoiceLabel(it.qn)}</div>
-        <button type="button" data-resend="${it.id}">再次发送</button>
-      </div>`,
-    )
+        <div class="giflow-history-resend">
+          <select data-qn-for="${it.id}" aria-label="画质">${qnOptionsHtml}</select>
+          <button type="button" data-resend="${it.id}">再次发送</button>
+        </div>
+      </div>`;
+    })
     .join("");
+  for (const it of items) {
+    const sel = box.querySelector<HTMLSelectElement>(`[data-qn-for="${it.id}"]`);
+    if (sel) {
+      const qn = parseQnChoice(it.qn);
+      sel.value = qn === "auto" ? "auto" : String(qn);
+    }
+  }
   box.querySelectorAll("[data-resend]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = (btn as HTMLElement).dataset.resend;
       const it = items.find((x) => x.id === id);
       if (!it) return;
+      const sel = box.querySelector<HTMLSelectElement>(`[data-qn-for="${it.id}"]`);
+      const qn = parseQnChoice(sel?.value ?? it.qn);
       const url = buildImportScheme({
         bvid: it.bvid,
         page: it.page,
         inPointSeconds: it.inPointSeconds,
         outPointSeconds: it.outPointSeconds,
-        qn: parseQnChoice(it.qn),
+        qn,
       });
+      void saveSettings({ defaultQn: qn });
       openScheme(url);
       showToast("已唤起 Giflow");
     });

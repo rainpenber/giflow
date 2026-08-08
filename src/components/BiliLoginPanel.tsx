@@ -129,11 +129,11 @@ export default function BiliLoginPanel() {
       className="flex flex-col gap-3 rounded-xl border p-4"
       style={{ borderColor: "var(--split-color)" }}
     >
-      <div>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <h3 className="text-sm font-medium" style={{ color: "var(--content-color)" }}>
           {t("bili.loginTitle")}
         </h3>
-        <p className="text-sm desc mt-0.5">{t("bili.loginHint")}</p>
+        <p className="text-sm desc">{t("bili.loginHint")}</p>
       </div>
 
       {loggedIn ? (

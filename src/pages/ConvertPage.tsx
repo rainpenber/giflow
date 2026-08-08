@@ -78,7 +78,10 @@ export default function ConvertPage() {
   const updateVideoParams = usePendingVideosStore((s) => s.updateVideoParams);
   const setPage = useCurrentPageStore((s) => s.setPage);
   const addTasks = useTasksStore((s) => s.addTasks);
+  const updateTask = useTasksStore((s) => s.updateTask);
   const defaultOutputFormat = useAppSettingsStore((s) => s.settings.defaultOutputFormat);
+  const defaultOutputMode = useAppSettingsStore((s) => s.settings.defaultOutputMode);
+  const defaultCustomOutputDir = useAppSettingsStore((s) => s.settings.defaultCustomOutputDir);
   const updateSettings = useAppSettingsStore((s) => s.updateSettings);
   const { pickAndAdd, importDialog } = useAddVideos();
   const isUploadPhase = videos.length === 0;
@@ -96,14 +99,36 @@ export default function ConvertPage() {
   const [sharedSize, setSharedSize] = useState<SizeIntentFields>(() =>
     pickSizeIntent(defaultConversionParams)
   );
-  const [batchParams, setBatchParams] = useState(() => ({
-    fps: defaultConversionParams.fps,
-    quality: defaultConversionParams.quality,
-    loop: defaultConversionParams.loop,
-    outputMode: defaultConversionParams.outputMode,
-    customOutputDir: defaultConversionParams.customOutputDir,
-  }));
+  const [batchParams, setBatchParams] = useState(() => {
+    const s = useAppSettingsStore.getState().settings;
+    return {
+      fps: defaultConversionParams.fps,
+      quality: defaultConversionParams.quality,
+      loop: defaultConversionParams.loop,
+      outputMode: s.defaultOutputMode,
+      customOutputDir: s.defaultCustomOutputDir,
+    };
+  });
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+
+  // 设置加载完成后同步默认导出位置（仅在仍等于初始默认时）
+  useEffect(() => {
+    setBatchParams((b) => {
+      if (
+        b.outputMode === defaultConversionParams.outputMode &&
+        b.customOutputDir === defaultConversionParams.customOutputDir &&
+        (defaultOutputMode !== defaultConversionParams.outputMode ||
+          defaultCustomOutputDir !== defaultConversionParams.customOutputDir)
+      ) {
+        return {
+          ...b,
+          outputMode: defaultOutputMode,
+          customOutputDir: defaultCustomOutputDir,
+        };
+      }
+      return b;
+    });
+  }, [defaultOutputMode, defaultCustomOutputDir]);
 
   const previewVideo =
     (selectedVideoId ? videos.find((v) => v.id === selectedVideoId) : null) ?? videos[0] ?? null;
@@ -234,14 +259,26 @@ export default function ConvertPage() {
         patch.customOutputDir !== undefined;
 
       if (hasBatch) {
-        setBatchParams((b) => ({
-          fps: patch.fps ?? b.fps,
-          quality: patch.quality ?? b.quality,
-          loop: patch.loop ?? b.loop,
-          outputMode: patch.outputMode ?? b.outputMode,
-          customOutputDir:
-            patch.customOutputDir !== undefined ? patch.customOutputDir : b.customOutputDir,
-        }));
+        setBatchParams((b) => {
+          const next = {
+            fps: patch.fps ?? b.fps,
+            quality: patch.quality ?? b.quality,
+            loop: patch.loop ?? b.loop,
+            outputMode: patch.outputMode ?? b.outputMode,
+            customOutputDir:
+              patch.customOutputDir !== undefined ? patch.customOutputDir : b.customOutputDir,
+          };
+          if (
+            patch.outputMode !== undefined ||
+            patch.customOutputDir !== undefined
+          ) {
+            void updateSettings({
+              defaultOutputMode: next.outputMode,
+              defaultCustomOutputDir: next.customOutputDir,
+            });
+          }
+          return next;
+        });
       }
 
       if (hasSize) {
@@ -281,6 +318,7 @@ export default function ConvertPage() {
       updateVideoParams,
       syncSizeToAll,
       syncTimeToAll,
+      updateSettings,
     ]
   );
 
@@ -434,13 +472,24 @@ export default function ConvertPage() {
     }));
     try {
       logger.info("start_conversion", { taskCount: payload.length, format, payload });
-      await invoke("start_conversion", { tasks: payload });
+      // 先入队再 invoke，避免短任务完成事件早于 store 写入而丢失
       addTasks(tasks);
       await persistTasks();
+      await invoke("start_conversion", { tasks: payload });
       clearPending();
       setPage("queue");
     } catch (e) {
       logger.error("start_conversion failed", e);
+      const msg = e instanceof Error ? e.message : String(e);
+      for (const task of tasks) {
+        updateTask(task.id, {
+          status: "failed",
+          progressMessage: msg,
+          errorLog: msg,
+        });
+      }
+      void persistTasks();
+      setPage("queue");
     }
   }, [
     videos,
@@ -451,6 +500,7 @@ export default function ConvertPage() {
     batchParams,
     defaultOutputFormat,
     addTasks,
+    updateTask,
     clearPending,
     setPage,
     t,

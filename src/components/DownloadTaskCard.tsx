@@ -136,8 +136,12 @@ export default function DownloadTaskCard({
       const r = await invoke<{ qualities: VideoQuality[] }>("bili_list_qualities", {
         payload: { bvid: task.bvid, cid: task.cid },
       });
-      setQualities(r.qualities ?? []);
-      if (r.qualities?.length) setRedownloadQn(r.qualities[0].qn);
+      const list = r.qualities ?? [];
+      setQualities(list);
+      if (!list.length) return;
+      const prefer = task.effectiveQn ?? task.targetQn;
+      const match = list.find((q) => q.qn === prefer);
+      setRedownloadQn(match?.qn ?? list[0].qn);
     } catch {
       setQualities([]);
     }
@@ -320,10 +324,13 @@ export default function DownloadTaskCard({
 
       {qualities ? (
         <div className="flex flex-wrap items-center gap-2 pl-[4.5rem]">
+          <span className="text-xs desc">{t("download.redownloadQuality")}</span>
           <select
             className="rounded border px-2 py-0.5 text-xs"
+            style={{ borderColor: "var(--split-color)", color: "var(--content-color)" }}
             value={redownloadQn}
             onChange={(e) => setRedownloadQn(Number(e.target.value))}
+            aria-label={t("download.redownloadQuality")}
           >
             {qualities.map((q) => (
               <option key={q.qn} value={q.qn}>
