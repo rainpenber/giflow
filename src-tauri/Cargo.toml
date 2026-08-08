@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "giflow"
-version = "0.3.0"
+version = "0.3.1"
 description = "Giflow desktop video to GIF converter"
 authors = ["you"]
 edition = "2021"
