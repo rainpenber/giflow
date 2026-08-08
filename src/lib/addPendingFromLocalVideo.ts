@@ -1,7 +1,7 @@
 /** 将本地视频加入待转换列表（含元数据与缩略图） */
 import { invoke } from "@tauri-apps/api/core";
 import { HEIGHT_PRESET_TO_PX } from "../constants/sizePresets";
-import { usePendingVideosStore } from "../stores";
+import { useAppSettingsStore, usePendingVideosStore } from "../stores";
 import { defaultConversionParams, type ConversionParams } from "../types";
 
 function trimDisplayName(name: string, maxLen = 32): string {
@@ -81,18 +81,29 @@ export async function addPendingFromLocalVideo(opts: {
 
   let outputPatch: Partial<ConversionParams> = {};
   if (opts.fromNetwork) {
-    try {
-      const r = await invoke<{ path: string | null }>("get_downloads_dir");
-      if (r.path) {
+    const s = useAppSettingsStore.getState().settings;
+    const mode = s.defaultOutputMode;
+    if (mode === "sourceDir") {
+      outputPatch = { outputMode: "sourceDir", customOutputDir: null };
+    } else if (mode === "customDir") {
+      outputPatch = {
+        outputMode: "customDir",
+        customOutputDir: s.defaultCustomOutputDir,
+      };
+    } else {
+      // downloadsDir（或旧默认）：解析系统下载目录
+      try {
+        const r = await invoke<{ path: string | null }>("get_downloads_dir");
         outputPatch = {
           outputMode: "downloadsDir",
-          customOutputDir: r.path,
+          customOutputDir: r.path ?? s.defaultCustomOutputDir,
         };
-      } else {
-        outputPatch = { outputMode: "downloadsDir", customOutputDir: null };
+      } catch {
+        outputPatch = {
+          outputMode: "downloadsDir",
+          customOutputDir: s.defaultCustomOutputDir,
+        };
       }
-    } catch {
-      outputPatch = { outputMode: "downloadsDir", customOutputDir: null };
     }
   }
 

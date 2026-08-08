@@ -3,11 +3,14 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { isEnabled as isAutostartEnabled, enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faCircleQuestion } from "@fortawesome/free-regular-svg-icons";
 import { resolveLanguage, useAppSettingsStore, type CloseBehavior } from "../stores";
 import Dropdown from "../components/Dropdown";
 import Toggle from "../components/Toggle";
 import BiliLoginPanel from "../components/BiliLoginPanel";
 import CacheLocationSettings from "../components/CacheLocationSettings";
+import OutputSettings from "../components/OutputSettings";
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation();
@@ -72,61 +75,98 @@ export default function SettingsPage() {
           className="flex flex-col gap-3 rounded-xl border p-4"
           style={{ borderColor: "var(--split-color)" }}
         >
-          <div className="flex items-center gap-3">
-            <div onClick={(e) => e.stopPropagation()}>
-              <Toggle
-                checked={settings.debug}
-                onChange={(v) => updateSettings({ debug: v })}
-                aria-label={t("settings.debug")}
-              />
-            </div>
-            <span className="font-medium" style={{ color: "var(--content-color)" }}>
-              {t("settings.debug")}
-            </span>
-          </div>
+          <OutputSettings
+            radioName="settingsDefaultOutputMode"
+            titleKey="settings.defaultOutputLocation"
+            params={{
+              outputMode: settings.defaultOutputMode,
+              customOutputDir: settings.defaultCustomOutputDir,
+            }}
+            onChange={(patch) => {
+              void updateSettings({
+                ...(patch.outputMode !== undefined
+                  ? { defaultOutputMode: patch.outputMode }
+                  : {}),
+                ...(patch.customOutputDir !== undefined
+                  ? { defaultCustomOutputDir: patch.customOutputDir }
+                  : {}),
+              });
+            }}
+          />
+        </section>
 
-          <div className="flex items-center gap-3">
-            <div onClick={(e) => e.stopPropagation()}>
-              <Toggle
-                checked={settings.confettiOnComplete}
-                onChange={(v) => updateSettings({ confettiOnComplete: v })}
-                aria-label={t("settings.confettiOnComplete")}
-              />
+        <section
+          className="flex flex-col gap-3 rounded-xl border p-4"
+          style={{ borderColor: "var(--split-color)" }}
+        >
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="flex items-center gap-2">
+              <div onClick={(e) => e.stopPropagation()}>
+                <Toggle
+                  checked={settings.debug}
+                  onChange={(v) => updateSettings({ debug: v })}
+                  aria-label={t("settings.debug")}
+                />
+              </div>
+              <span className="font-medium" style={{ color: "var(--content-color)" }}>
+                {t("settings.debug")}
+              </span>
             </div>
-            <span className="font-medium" style={{ color: "var(--content-color)" }}>
-              {t("settings.confettiOnComplete")}
-            </span>
-          </div>
 
-          <div className="flex items-center gap-3">
-            <div onClick={(e) => e.stopPropagation()}>
-              <Toggle
-                checked={autostart}
-                onChange={(v) => {
-                  setAutostart(v);
-                  (v ? enableAutostart() : disableAutostart())
-                    .then(() => isAutostartEnabled().then(setAutostart))
-                    .catch(() => setAutostart(!v));
-                }}
-                aria-label={t("settings.autostart")}
-              />
+            <div className="flex items-center gap-2">
+              <div onClick={(e) => e.stopPropagation()}>
+                <Toggle
+                  checked={settings.confettiOnComplete}
+                  onChange={(v) => updateSettings({ confettiOnComplete: v })}
+                  aria-label={t("settings.confettiOnComplete")}
+                />
+              </div>
+              <span className="font-medium" style={{ color: "var(--content-color)" }}>
+                {t("settings.confettiOnComplete")}
+              </span>
             </div>
-            <span className="font-medium" style={{ color: "var(--content-color)" }}>
-              {t("settings.autostart")}
-            </span>
-          </div>
 
-          <div className="flex items-center gap-3">
-            <div onClick={(e) => e.stopPropagation()}>
-              <Toggle
-                checked={settings.windowEffectEnabled}
-                onChange={(v) => updateSettings({ windowEffectEnabled: v })}
-                aria-label={t("settings.windowEffectEnabled")}
-              />
+            <div className="flex items-center gap-2">
+              <div onClick={(e) => e.stopPropagation()}>
+                <Toggle
+                  checked={autostart}
+                  onChange={(v) => {
+                    setAutostart(v);
+                    (v ? enableAutostart() : disableAutostart())
+                      .then(() => isAutostartEnabled().then(setAutostart))
+                      .catch(() => setAutostart(!v));
+                  }}
+                  aria-label={t("settings.autostart")}
+                />
+              </div>
+              <span className="font-medium" style={{ color: "var(--content-color)" }}>
+                {t("settings.autostart")}
+              </span>
             </div>
-            <span className="font-medium" style={{ color: "var(--content-color)" }}>
-              {t("settings.windowEffectEnabled")}
-            </span>
+
+            <div className="flex items-center gap-2">
+              <div onClick={(e) => e.stopPropagation()}>
+                <Toggle
+                  checked={settings.windowEffectEnabled}
+                  onChange={(v) => updateSettings({ windowEffectEnabled: v })}
+                  aria-label={t("settings.windowEffectEnabled")}
+                />
+              </div>
+              <span className="font-medium" style={{ color: "var(--content-color)" }}>
+                {t("settings.windowEffectEnabled")}
+              </span>
+              <span
+                className="inline-flex cursor-help items-center opacity-45 transition-opacity hover:opacity-80"
+                title={t("settings.windowEffectEnabledHint")}
+                aria-label={t("settings.windowEffectEnabledHint")}
+              >
+                <FontAwesomeIcon
+                  icon={faCircleQuestion}
+                  className="text-xs"
+                  style={{ color: "var(--desc-color)" }}
+                />
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-4">

@@ -70,19 +70,20 @@ export default function VideoPreview({
 
   const videoSrc = videoPath ? (() => { try { return convertFileSrc(videoPath); } catch { return ""; } })() : "";
 
+  // 换源时用入点作初始光标；勿依赖 inPointSeconds 变化以免拖手柄时抢 seek
+  const initialInRef = useRef(inPointSeconds);
+  initialInRef.current = inPointSeconds;
+
   useEffect(() => {
     setError(false);
     setLoaded(false);
-    setCurrentTime(0);
+    setCurrentTime(Math.max(0, initialInRef.current));
     setDuration(0);
     setZoomLevel(1);
     logger.info("video-preview: source changed", {
       videoPath,
-      durationSeconds,
-      inPointSeconds,
-      outPointSeconds,
+      inPointSeconds: initialInRef.current,
     });
-    if (!videoPath) return;
   }, [videoPath]);
 
   const handleLoadedMetadata = useCallback(() => {
@@ -91,9 +92,13 @@ export default function VideoPreview({
       setDuration(v.duration);
       setLoaded(true);
       setError(false);
+      const t = Math.max(0, Math.min(initialInRef.current, v.duration || 0));
+      v.currentTime = t;
+      setCurrentTime(t);
       logger.info("video-preview: loadedmetadata", {
         videoPath,
         duration: v.duration,
+        seekToIn: t,
         videoWidth: v.videoWidth,
         videoHeight: v.videoHeight,
         readyState: v.readyState,

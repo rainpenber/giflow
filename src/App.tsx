@@ -8,7 +8,9 @@ import TitleBar from "./components/TitleBar";
 import Sidebar from "./components/Sidebar";
 import DeepLinkBridge from "./components/DeepLinkBridge";
 import CloseConfirmModal from "./components/CloseConfirmModal";
+import CompletionModal from "./components/CompletionModal";
 import { useCloseFlow } from "./hooks/useCloseFlow";
+import { useTaskEvents } from "./hooks/useTaskEvents";
 import "./App.css";
 
 // 首屏只需当前 page 对应的一个页面组件，懒加载可减少冷启动时的 JS 解析/执行时间
@@ -35,11 +37,15 @@ function applyTheme(theme: "light" | "dark" | "system") {
 }
 
 function App() {
-  const { page } = useCurrentPageStore();
+  const { page, setPage } = useCurrentPageStore();
   const { settings, loaded, loadSettings } = useAppSettingsStore();
   const loadTasks = useTasksStore((s) => s.loadTasks);
+  const completionModal = useTasksStore((s) => s.completionModal);
+  const closeCompletionModal = useTasksStore((s) => s.closeCompletionModal);
   const { i18n } = useTranslation();
   const { askOpen, onConfirm, onCancelAsk } = useCloseFlow();
+  // 全局监听转换进度/完成，避免仅在队列页挂载时才订阅而丢短任务事件
+  useTaskEvents();
 
   /** React 挂载完成后移除 index.html 里的静态占位层（见 index.html #app-splash 注释） */
   useEffect(() => {
@@ -115,6 +121,16 @@ function App() {
     <div className="app-layout flex h-screen w-screen flex-col overflow-hidden rounded-2xl">
       <DeepLinkBridge />
       <CloseConfirmModal open={askOpen} onConfirm={onConfirm} onCancel={onCancelAsk} />
+      <CompletionModal
+        open={completionModal.open}
+        firstResultPath={completionModal.firstResultPath}
+        batchSize={completionModal.batchSize}
+        onClose={closeCompletionModal}
+        onShowInQueue={() => {
+          closeCompletionModal();
+          setPage("queue");
+        }}
+      />
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />

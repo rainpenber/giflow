@@ -8,9 +8,18 @@ import type { ConversionParams } from "../types";
 export interface OutputSettingsProps {
   params: Pick<ConversionParams, "outputMode" | "customOutputDir">;
   onChange: (patch: Partial<ConversionParams>) => void;
+  /** 页面内多处复用时区分 radio group */
+  radioName?: string;
+  /** 覆盖标题；默认 convert.outputLocation */
+  titleKey?: string;
 }
 
-export default function OutputSettings({ params, onChange }: OutputSettingsProps) {
+export default function OutputSettings({
+  params,
+  onChange,
+  radioName = "outputMode",
+  titleKey = "convert.outputLocation",
+}: OutputSettingsProps) {
   const { t } = useTranslation();
 
   useEffect(() => {
@@ -48,13 +57,13 @@ export default function OutputSettings({ params, onChange }: OutputSettingsProps
   return (
     <div className="flex flex-col gap-2">
       <span className="text-sm font-medium" style={{ color: "var(--content-color)" }}>
-        {t("convert.outputLocation")}
+        {t(titleKey)}
       </span>
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex shrink-0 items-center gap-1.5 text-sm">
           <input
             type="radio"
-            name="outputMode"
+            name={radioName}
             checked={params.outputMode === "downloadsDir"}
             onChange={selectDownloads}
           />
@@ -63,7 +72,7 @@ export default function OutputSettings({ params, onChange }: OutputSettingsProps
         <label className="flex shrink-0 items-center gap-1.5 text-sm">
           <input
             type="radio"
-            name="outputMode"
+            name={radioName}
             checked={params.outputMode === "sourceDir"}
             onChange={() => onChange({ outputMode: "sourceDir", customOutputDir: null })}
           />
@@ -72,7 +81,7 @@ export default function OutputSettings({ params, onChange }: OutputSettingsProps
         <label className="flex shrink-0 items-center gap-1.5 text-sm">
           <input
             type="radio"
-            name="outputMode"
+            name={radioName}
             checked={params.outputMode === "customDir"}
             onChange={() => onChange({ outputMode: "customDir" })}
           />

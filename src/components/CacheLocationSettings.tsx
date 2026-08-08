@@ -137,7 +137,7 @@ export default function CacheLocationSettings() {
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {(
           [
             ["appData", "bili.cacheLocationAppData"],
@@ -155,6 +155,15 @@ export default function CacheLocationSettings() {
             {t(key)}
           </label>
         ))}
+        <button
+          type="button"
+          disabled={busy}
+          className="rounded-lg border px-3 py-1.5 text-sm"
+          style={{ borderColor: "var(--split-color)", color: "var(--content-color)" }}
+          onClick={requestSaveLocation}
+        >
+          {t("bili.saveCacheLocation")}
+        </button>
       </div>
 
       {draftMode === "custom" ? (
@@ -177,50 +186,40 @@ export default function CacheLocationSettings() {
         </div>
       ) : null}
 
-      <button
-        type="button"
-        disabled={busy}
-        className="self-start rounded-lg border px-3 py-1.5 text-sm"
-        style={{ borderColor: "var(--split-color)", color: "var(--content-color)" }}
-        onClick={requestSaveLocation}
-      >
-        {t("bili.saveCacheLocation")}
-      </button>
-
-      <div className="mt-2 flex items-center gap-3">
-        <div onClick={(e) => e.stopPropagation()}>
-          <Toggle
-            checked={settings.biliAutoCleanupEnabled}
-            onChange={(v) => void updateSettings({ biliAutoCleanupEnabled: v })}
-            aria-label={t("bili.autoCleanup")}
-          />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-3">
+          <div onClick={(e) => e.stopPropagation()}>
+            <Toggle
+              checked={settings.biliAutoCleanupEnabled}
+              onChange={(v) => void updateSettings({ biliAutoCleanupEnabled: v })}
+              aria-label={t("bili.autoCleanup")}
+            />
+          </div>
+          <span className="font-medium" style={{ color: "var(--content-color)" }}>
+            {t("bili.autoCleanup")}
+          </span>
         </div>
-        <span className="font-medium" style={{ color: "var(--content-color)" }}>
-          {t("bili.autoCleanup")}
-        </span>
+        {settings.biliAutoCleanupEnabled ? (
+          <div className="flex items-center gap-2">
+            <span className="text-sm desc">{t("bili.autoCleanupDays")}</span>
+            <Dropdown
+              value={String(settings.biliAutoCleanupDays)}
+              options={dayOptions}
+              onChange={(v) => void updateSettings({ biliAutoCleanupDays: Number(v) })}
+              className="max-w-28"
+            />
+          </div>
+        ) : null}
+        <button
+          type="button"
+          disabled={busy}
+          className="rounded-lg border px-3 py-1.5 text-sm"
+          style={{ borderColor: "var(--split-color)", color: "var(--content-color)" }}
+          onClick={() => void askClearAll()}
+        >
+          {t("bili.clearAllCache")}
+        </button>
       </div>
-
-      {settings.biliAutoCleanupEnabled ? (
-        <div className="flex flex-col gap-0.5">
-          <span className="text-sm desc">{t("bili.autoCleanupDays")}</span>
-          <Dropdown
-            value={String(settings.biliAutoCleanupDays)}
-            options={dayOptions}
-            onChange={(v) => void updateSettings({ biliAutoCleanupDays: Number(v) })}
-            className="max-w-28"
-          />
-        </div>
-      ) : null}
-
-      <button
-        type="button"
-        disabled={busy}
-        className="self-start rounded-lg border px-3 py-1.5 text-sm"
-        style={{ borderColor: "var(--split-color)", color: "var(--content-color)" }}
-        onClick={() => void askClearAll()}
-      >
-        {t("bili.clearAllCache")}
-      </button>
 
       {error ? (
         <p className="text-xs" style={{ color: "var(--danger-color, #c44)" }}>

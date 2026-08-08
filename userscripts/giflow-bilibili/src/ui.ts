@@ -263,6 +263,14 @@ export function injectStyles(): void {
 }
 .giflow-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
 .giflow-tabs button.active { background: #00aeec; color: #fff; border-color: #00aeec; }
+.giflow-history-resend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.giflow-history-resend select { min-width: 7rem; }
 .giflow-history-item {
   border-radius: 8px; padding: 8px; margin-bottom: 8px;
   font-size: 12px;

@@ -1,9 +1,10 @@
 /** 应用设置 (持久化 language, theme, debug, defaultOutputFormat, closeBehavior, …) — 与后端 AppSettings 端口对齐 */
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import type { OutputFormat } from "../types";
+import type { ConversionParams, OutputFormat } from "../types";
 
 export type CloseBehavior = "ask" | "minimize" | "quit";
+export type OutputMode = ConversionParams["outputMode"];
 
 export interface AppSettings {
   language: "system" | "zh" | "en";
@@ -11,6 +12,8 @@ export interface AppSettings {
   debug: boolean;
   confettiOnComplete: boolean;
   defaultOutputFormat: OutputFormat;
+  defaultOutputMode: OutputMode;
+  defaultCustomOutputDir: string | null;
   ffmpegPath?: string;
   gifskiPath?: string;
   biliAutoCleanupEnabled: boolean;
@@ -22,7 +25,7 @@ export interface AppSettings {
   windowEffectEnabled: boolean;
 }
 
-/** 后端返回的 JSON 字段为 camelCase；debugMode = cli_debug || debug */
+/** 后端返回的 JSON 字段为 camelCase；debugMode = cli_debug || settings.debug */
 export interface AppSettingsPayload {
   language?: string;
   theme?: string;
@@ -30,6 +33,8 @@ export interface AppSettingsPayload {
   debugMode?: boolean;
   confettiOnComplete?: boolean;
   defaultOutputFormat?: string;
+  defaultOutputMode?: string;
+  defaultCustomOutputDir?: string | null;
   ffmpegPath?: string | null;
   gifskiPath?: string | null;
   biliAutoCleanupEnabled?: boolean;
@@ -46,6 +51,8 @@ export const defaultAppSettings: AppSettings = {
   debug: false,
   confettiOnComplete: true,
   defaultOutputFormat: "gif",
+  defaultOutputMode: "sourceDir",
+  defaultCustomOutputDir: null,
   biliAutoCleanupEnabled: false,
   biliAutoCleanupDays: 7,
   biliCacheLocationMode: "appData",
@@ -56,6 +63,11 @@ export const defaultAppSettings: AppSettings = {
 
 function normalizeOutputFormat(v: string | undefined): OutputFormat {
   return v === "webp" ? "webp" : "gif";
+}
+
+function normalizeOutputMode(v: string | undefined): OutputMode {
+  if (v === "sourceDir" || v === "customDir" || v === "downloadsDir") return v;
+  return "sourceDir";
 }
 
 function normalizeLanguage(v: string | undefined): AppSettings["language"] {
@@ -95,6 +107,8 @@ function payloadToSettings(p: AppSettingsPayload | null): AppSettings {
     debug: p.debug ?? false,
     confettiOnComplete: p.confettiOnComplete ?? true,
     defaultOutputFormat: normalizeOutputFormat(p.defaultOutputFormat),
+    defaultOutputMode: normalizeOutputMode(p.defaultOutputMode),
+    defaultCustomOutputDir: p.defaultCustomOutputDir ?? null,
     ffmpegPath: p.ffmpegPath ?? undefined,
     gifskiPath: p.gifskiPath ?? undefined,
     biliAutoCleanupEnabled: p.biliAutoCleanupEnabled ?? false,
@@ -163,6 +177,11 @@ export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
     if (patch.debug !== undefined) args.debug = patch.debug;
     if (patch.confettiOnComplete !== undefined) args.confettiOnComplete = patch.confettiOnComplete;
     if (patch.defaultOutputFormat !== undefined) args.defaultOutputFormat = patch.defaultOutputFormat;
+    if (patch.defaultOutputMode !== undefined) args.defaultOutputMode = patch.defaultOutputMode;
+    if (patch.defaultCustomOutputDir !== undefined) {
+      // 空串表示清除；JSON null 在 Rust Option 里会当成「未传」而保留旧值
+      args.defaultCustomOutputDir = patch.defaultCustomOutputDir ?? "";
+    }
     if (patch.ffmpegPath !== undefined) args.ffmpegPath = patch.ffmpegPath ?? null;
     if (patch.gifskiPath !== undefined) args.gifskiPath = patch.gifskiPath ?? null;
     if (patch.biliAutoCleanupEnabled !== undefined) {

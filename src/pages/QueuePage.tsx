@@ -3,8 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import TaskList from "../components/TaskList";
-import CompletionModal from "../components/CompletionModal";
-import { useTaskEvents } from "../hooks/useTaskEvents";
 import { useTasksStore, persistTasks, type ConversionTask } from "../stores";
 
 type QueueTab = "all" | "running" | "ended";
@@ -18,13 +16,10 @@ function filterTasksByTab(tasks: ConversionTask[], tab: QueueTab): ConversionTas
 
 export default function QueuePage() {
   const { t } = useTranslation();
-  useTaskEvents();
   const [tab, setTab] = useState<QueueTab>("all");
   const tasks = useTasksStore((s) => s.tasks);
   const lastBatchTaskIds = useTasksStore((s) => s.lastBatchTaskIds);
   const clearCompleted = useTasksStore((s) => s.clearCompleted);
-  const completionModal = useTasksStore((s) => s.completionModal);
-  const closeCompletionModal = useTasksStore((s) => s.closeCompletionModal);
   const trackedBatchRef = useRef<string>("");
   const sortedTasks = useMemo(
     () =>
@@ -41,11 +36,6 @@ export default function QueuePage() {
     { key: "running", label: t("queue.tabRunning") },
     { key: "ended", label: t("queue.tabEnded") },
   ];
-
-  const handleShowInQueue = () => {
-    closeCompletionModal();
-    setTab("ended");
-  };
 
   useEffect(() => {
     if (lastBatchTaskIds.length === 0) return;
@@ -127,13 +117,6 @@ export default function QueuePage() {
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <TaskList tasks={filtered} />
       </div>
-      <CompletionModal
-        open={completionModal.open}
-        firstResultPath={completionModal.firstResultPath}
-        batchSize={completionModal.batchSize}
-        onClose={closeCompletionModal}
-        onShowInQueue={handleShowInQueue}
-      />
     </div>
   );
 }
